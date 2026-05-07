@@ -99,19 +99,42 @@ The server performs strict Zod validation on startup and will exit with a clear 
 ## Project Structure
 
 ```
-src/
-├── config/
-│   ├── db.ts          # MongoDB connection
-│   └── env.ts         # Environment variable validation (Zod)
-├── server/
-│   ├── middleware/
-│   │   └── error.ts   # Global error handler and 404 handler
-│   ├── utils/
-│   │   ├── ApiError.ts       # Typed API error class
-│   │   ├── ApiResponse.ts    # Standardised API response wrapper
-│   │   └── asyncHandler.ts   # Async route handler wrapper
-│   └── app.ts         # Express app setup (middleware, routes)
-└── server.ts          # Entry point — connects DB and starts server
+simac-backend/
+├── src/
+│   ├── config/
+│   │   ├── db.ts              ← Mongo connection
+│   │   ├── env.ts             ← validated env vars (zod)
+│   │   ├── cloudinary.ts
+│   │   └── passport.ts        ← Google OAuth strategy
+│   ├── server/
+│   │   ├── controllers/       ← thin: parse req → call service → send res
+│   │   │   ├── auth.controller.ts
+│   │   │   ├── news.controller.ts
+│   │   │   ├── blog.controller.ts
+│   │   │   ├── gallery.controller.ts
+│   │   │   ├── enquiry.controller.ts
+│   │   │   └── settings.controller.ts
+│   │   ├── services/          ← business logic, DB calls
+│   │   ├── models/            ← mongoose schemas
+│   │   ├── routes/            ← express routers, one per resource
+│   │   ├── middleware/
+│   │   │   ├── auth.ts        ← JWT verify + role check
+│   │   │   ├── upload.ts      ← multer + cloudinary
+│   │   │   ├── error.ts       ← global error handler
+│   │   │   └── validate.ts    ← zod request validation
+│   │   ├── utils/
+│   │   │   ├── ApiError.ts
+│   │   │   ├── ApiResponse.ts
+│   │   │   └── asyncHandler.ts
+│   │   ├── factories/
+│   │   │   └── crudController.ts  ← THE BIG WIN (see below)
+│   │   └── app.ts             ← express() instance, middleware, mount routes
+│   └── server.ts              ← entry: connect DB → start app
+├── .env
+├── .env.example
+├── package.json
+├── tsconfig.json
+└── README.md
 ```
 
 ## API

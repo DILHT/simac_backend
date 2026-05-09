@@ -14,41 +14,24 @@ export interface IProductImage {
 
 export interface IProduct {
   _id: string;
-
   name: string;
   slug: string;
   sku: string;
-
   description: string;
-
   price: number;
-
   compareAtPrice?: number | null;
-
   costPrice?: number | null;
-
   currency: string;
-
   images: IProductImage[];
-
   categories: string[];
-
   tags: string[];
-
   stockQty: number;
-
   lowStockThreshold: number;
-
   trackStock: boolean;
-
   isFeatured: boolean;
-
   status: ProductStatus;
-
   promotion?: string | null;
-
   createdBy: string;
-
   createdAt: Date;
   updatedAt: Date;
 }
@@ -119,7 +102,7 @@ export interface IOrder {
   orderNumber: string;
   customerName: string;
   customerEmail: string;
-  customerPhone?: string | null;
+  customerPhone: string | null;
   shippingAddress: IShippingAddress;
   items: IOrderItem[];
   subtotal: number;

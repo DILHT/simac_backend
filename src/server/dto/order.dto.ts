@@ -3,7 +3,7 @@ import type { OrderStatus, PaymentStatus } from "@/types/store.enums";
 export interface CreateOrderDTO {
   customerName: string;
   customerEmail: string;
-  customerPhone?: string;
+  customerPhone: string;
   shippingAddress: {
     line1: string;
     line2?: string;

@@ -1,0 +1,89 @@
+import { ActivityLogModel } from "@/server/models/user";
+import type {
+  ActivityLogQueryDTO,
+  CreateActivityLogDTO,
+} from "@/server/validations/user/activity-log.validation";
+import { ApiError } from "@/server/utils/ApiError";
+import { sendResponse } from "@/server/utils/ApiResponse";
+import { asyncHandler } from "@/server/utils/asyncHandler";
+import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+
+export const createActivityLog = asyncHandler(async (req, res) => {
+  const body = req.body as CreateActivityLogDTO;
+  const log = await ActivityLogModel.create(body);
+
+  sendResponse(res, {
+    statusCode: 201,
+    message: "Activity log created successfully",
+    data: log,
+  });
+});
+
+export const getActivityLogs = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = getPagination(req.query);
+  const { actor, action, resource, success, startDate, endDate } =
+    req.query as ActivityLogQueryDTO;
+
+  const filter: Record<string, unknown> = {};
+  if (actor) filter.actor = actor;
+  if (action) filter.action = action;
+  if (resource) filter.resource = resource;
+  if (success !== undefined) filter.success = success === "true";
+  if (startDate || endDate) {
+    const dateFilter: Record<string, Date> = {};
+    if (startDate) dateFilter.$gte = new Date(startDate);
+    if (endDate) dateFilter.$lte = new Date(endDate);
+    filter.createdAt = dateFilter;
+  }
+
+  const [logs, total] = await Promise.all([
+    ActivityLogModel.find(filter)
+      .populate("actor", "firstName lastName email role")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    ActivityLogModel.countDocuments(filter),
+  ]);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Activity logs fetched successfully",
+    data: logs,
+    meta: getPaginationMeta(total, page, limit),
+  });
+});
+
+export const getActivityLogById = asyncHandler(async (req, res) => {
+  const log = await ActivityLogModel.findById(req.params.id).populate(
+    "actor",
+    "firstName lastName email role",
+  );
+
+  if (!log) throw new ApiError(404, "Activity log not found");
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Activity log fetched successfully",
+    data: log,
+  });
+});
+
+export const getActivityLogsByUser = asyncHandler(async (req, res) => {
+  const { page, limit, skip } = getPagination(req.query);
+  const { id } = req.params;
+
+  const [logs, total] = await Promise.all([
+    ActivityLogModel.find({ actor: id })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    ActivityLogModel.countDocuments({ actor: id }),
+  ]);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "User activity logs fetched successfully",
+    data: logs,
+    meta: getPaginationMeta(total, page, limit),
+  });
+});

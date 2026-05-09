@@ -1,4 +1,6 @@
-export type ProductStatus = "draft" | "active" | "archived";
+// export type ProductStatus = "draft" | "active" | "archived";
+
+import type { InventoryStatus, ProductStatus } from "./store.enums";
 
 export interface IProductImage {
   url: string;
@@ -43,6 +45,27 @@ export interface IProduct {
 
   createdBy: string;
 
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ICategory {
+  _id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  isActive: boolean;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IInventory {
+  _id: string;
+  product: string;
+  quantity: number;
+  lowStockThreshold: number;
+  status: InventoryStatus;
   createdAt: Date;
   updatedAt: Date;
 }

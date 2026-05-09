@@ -6,7 +6,7 @@ import compression from "compression";
 import morgan from "morgan";
 import { env, isProd } from "../config/env";
 import { errorHandler, notFound } from "./middleware/error";
-import { sendResponse } from "./utils/ApiResponse";
+import router from "./routes/routes";
 
 const app: Application = express();
 
@@ -25,17 +25,7 @@ app.use(compression());
 
 if (!isProd) app.use(morgan("dev"));
 
-//Health check
-app.get("/health", (_req, res) => {
-  sendResponse(res, {
-    statusCode: 200,
-    message: "Server is healthy",
-    data: { uptime: process.uptime() },
-  });
-});
-
-//TODO: mount routes here
-//app.use("/api/auth", authRoutes);
+app.use("/api/v1", router);
 
 //404 handler (MUST be last)
 app.use(notFound);

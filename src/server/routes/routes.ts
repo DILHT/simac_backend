@@ -1,0 +1,26 @@
+import { Router } from "express";
+import { sendResponse } from "../utils/ApiResponse";
+import { env } from "@/config/env";
+import mongoose from "mongoose";
+
+const router: Router = Router();
+
+//Health check
+router.get("/health", (_req, res) => {
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Simac Backend Server is healthy",
+    data: {
+      uptime: process.uptime(),
+      environment: env.NODE_ENV,
+      database:
+        mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+      timestamp: new Date().toISOString(),
+    },
+  });
+});
+
+//TODO: mount routes here
+//app.use("/api/auth", authRoutes);
+
+export default router;

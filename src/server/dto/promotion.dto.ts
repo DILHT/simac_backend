@@ -15,4 +15,4 @@ export interface CreatePromotionDTO {
   endDate: string;
 }
 
-export interface UpdatePromotionDTO extends Partial<CreatePromotionDTO> {}
+export type UpdatePromotionDTO = Partial<CreatePromotionDTO>;

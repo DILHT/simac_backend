@@ -17,4 +17,4 @@ export interface CreateProductDTO {
   status?: "draft" | "active" | "archived";
 }
 
-export interface UpdateProductDTO extends Partial<CreateProductDTO> {}
+export type UpdateProductDTO = Partial<CreateProductDTO>;

@@ -5,4 +5,4 @@ export interface CreateCategoryDTO {
   isActive?: boolean;
 }
 
-export interface UpdateCategoryDTO extends Partial<CreateCategoryDTO> {}
+export type UpdateCategoryDTO = Partial<CreateCategoryDTO>;

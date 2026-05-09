@@ -7,4 +7,4 @@ export interface CreateInventoryDTO {
   status?: InventoryStatus;
 }
 
-export interface UpdateInventoryDTO extends Partial<CreateInventoryDTO> {}
+export type UpdateInventoryDTO = Partial<CreateInventoryDTO>;

@@ -1,6 +1,10 @@
 // export type ProductStatus = "draft" | "active" | "archived";
 
-import type { InventoryStatus, ProductStatus } from "./store.enums";
+import type {
+  InventoryStatus,
+  ProductStatus,
+  PromotionType,
+} from "./store.enums";
 
 export interface IProductImage {
   url: string;
@@ -66,6 +70,25 @@ export interface IInventory {
   quantity: number;
   lowStockThreshold: number;
   status: InventoryStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IPromotion {
+  _id: string;
+  title: string;
+  code: string;
+  type: PromotionType;
+  value: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  appliesToAllProducts: boolean;
+  products: string[];
+  categories: string[];
+  isActive: boolean;
+  startDate: Date;
+  endDate: Date;
+  createdBy: string;
   createdAt: Date;
   updatedAt: Date;
 }

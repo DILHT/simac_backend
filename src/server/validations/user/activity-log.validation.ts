@@ -17,3 +17,22 @@ export const createActivityLogSchema = z.object({
     errorMessage: z.string().trim().optional().nullable(),
   }),
 });
+
+export const activityLogQuerySchema = z.object({
+  query: z.object({
+    actor: z.string().trim().optional(),
+    action: z.string().trim().optional(),
+    resource: z.string().trim().optional(),
+    success: z.enum(["true", "false"]).optional(),
+    startDate: z.string().trim().optional(),
+    endDate: z.string().trim().optional(),
+  }),
+});
+
+export type CreateActivityLogDTO = z.infer<
+  typeof createActivityLogSchema
+>["body"];
+
+export type ActivityLogQueryDTO = z.infer<
+  typeof activityLogQuerySchema
+>["query"];

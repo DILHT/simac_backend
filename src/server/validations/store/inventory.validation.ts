@@ -19,3 +19,6 @@ export const updateInventorySchema = z.object({
     id: z.string().min(1, "Inventory id is required"),
   }),
 });
+
+export type CreateInventoryDTO = z.infer<typeof createInventorySchema>["body"];
+export type UpdateInventoryDTO = z.infer<typeof updateInventorySchema>["body"];

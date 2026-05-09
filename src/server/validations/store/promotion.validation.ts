@@ -36,3 +36,6 @@ export const updatePromotionSchema = z.object({
     id: z.string().trim().min(1, "Promotion id is required"),
   }),
 });
+
+export type CreatePromotionDTO = z.infer<typeof createPromotionSchema>["body"];
+export type UpdatePromotionDTO = z.infer<typeof updatePromotionSchema>["body"];

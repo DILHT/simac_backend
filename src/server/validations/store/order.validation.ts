@@ -40,3 +40,6 @@ export const updateOrderSchema = z.object({
     id: z.string().trim().min(1, "Order id is required"),
   }),
 });
+
+export type CreateOrderDTO = z.infer<typeof createOrderSchema>["body"];
+export type UpdateOrderDTO = z.infer<typeof updateOrderSchema>["body"];

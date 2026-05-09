@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { ApiError } from "../utils/ApiError";
+import { sendResponse } from "../utils/ApiResponse";
 import { isProd } from "../../config/env";
 
 export const errorHandler = (
@@ -9,20 +10,18 @@ export const errorHandler = (
   _next: NextFunction,
 ) => {
   if (err instanceof ApiError) {
-    return res.status(err.statusCode).json({
-      success: false,
+    return sendResponse(res, {
       statusCode: err.statusCode,
       message: err.message,
-      errors: err.errors,
+      errors: err.errors as { message: string; code?: string },
     });
   }
 
   console.error("Unexpected error:", err);
-  return res.status(500).json({
-    success: false,
+  return sendResponse(res, {
     statusCode: 500,
     message: isProd ? "Internal Server Error" : err.message,
-    ...(isProd ? {} : { stack: err.stack }),
+    ...(!isProd && { errors: { message: err.stack ?? err.message } }),
   });
 };
 

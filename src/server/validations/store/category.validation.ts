@@ -20,3 +20,6 @@ export const updateCategorySchema = z.object({
     id: z.string().min(1, "Category id is required"),
   }),
 });
+
+export type CreateCategoryDTO = z.infer<typeof createCategorySchema>["body"];
+export type UpdateCategoryDTO = z.infer<typeof updateCategorySchema>["body"];

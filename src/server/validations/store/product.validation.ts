@@ -52,3 +52,6 @@ export const updateProductSchema = z.object({
     id: z.string().trim().min(1, "Product id is required"),
   }),
 });
+
+export type CreateProductDTO = z.infer<typeof createProductSchema>["body"];
+export type UpdateProductDTO = z.infer<typeof updateProductSchema>["body"];

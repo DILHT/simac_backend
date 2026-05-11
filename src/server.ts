@@ -1,24 +1,7 @@
 import { connectDB } from "./config/db";
 import app from "./server/app";
 import { env } from "./config/env";
-import {
-     signAccessToken,
-     verifyAccessToken,
-     signRefreshToken,
-     verifyRefreshToken,
-     hashToken,
-   } from "@/server/utils/jwt";
 
-   const access = signAccessToken("user123", "admin");
-   console.log("Access token:", access);
-   console.log("Verify access:", verifyAccessToken(access));
-
-   const refresh = signRefreshToken("user123");
-   console.log("Refresh:", refresh);
-   console.log("Verify refresh:", verifyRefreshToken(refresh.token));
-   console.log("Hash of refresh:", hashToken(refresh.token));
-
-   console.log("Verify bad token:", verifyAccessToken("garbage"));
 
 const startServer = async () => {
   try {

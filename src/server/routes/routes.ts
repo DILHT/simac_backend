@@ -3,6 +3,7 @@ import { sendResponse } from "../utils/ApiResponse";
 import { env } from "@/config/env";
 import mongoose from "mongoose";
 import userRouter from "./user.routes";
+import authRouter from "./auth.routes";
 
 const router: Router = Router();
 
@@ -22,7 +23,7 @@ router.get("/health", (_req, res) => {
 });
 
 //TODO: mount routes here
-//app.use("/api/auth", authRoutes);
+router.use("/auth", authRouter);
 router.use("/user-management", userRouter);
 
 export default router;

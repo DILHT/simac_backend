@@ -122,7 +122,14 @@ const UserSchema = new Schema(
 UserSchema.index({ role: 1, status: 1 });
 
 
-
+/**
+ * Returns a "safe" view of the user — no internals.
+ * Use this whenever you send a user object in an API response.
+ *
+ * Why a method, not a separate util? Because every call site that returns
+ * a user should funnel through this. If we add a new sensitive field later
+ * (e.g., MFA secret), we just exclude it here, once.
+ */
 UserSchema.methods.toSafeObject = function () {
   const obj = this.toObject();
   delete obj.password;

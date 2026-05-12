@@ -13,13 +13,14 @@ export const createCategory = asyncHandler(
 
     const category = await CategoryModel.create(body);
 
-    await logActivity(
-      "CREATE_CATEGORY",
-      "Category",
-      category._id.toString(),
-      `Category ${category.name} created`,
+    await logActivity({
+      action: "CREATE_CATEGORY",
+      resource: "Category",
+      resourceId: category._id.toString(),
+      description: `Category ${category.name} created`,
+      metadata: { slug: category.slug },
       req,
-    );
+    });
 
     sendResponse(res, {
       statusCode: 201,
@@ -77,13 +78,13 @@ export const updateCategory = asyncHandler(
       throw new ApiError(404, "Category not found");
     }
 
-    await logActivity(
-      "UPDATE_CATEGORY",
-      "Category",
-      category._id.toString(),
-      `Category ${category.name} updated`,
+    await logActivity({
+      action: "UPDATE_CATEGORY",
+      resource: "Category",
+      resourceId: category._id.toString(),
+      description: `Category ${category.name} updated`,
       req,
-    );
+    });
 
     sendResponse(res, {
       statusCode: 200,
@@ -101,13 +102,13 @@ export const deleteCategory = asyncHandler(
       throw new ApiError(404, "Category not found");
     }
 
-    await logActivity(
-      "DELETE_CATEGORY",
-      "Category",
-      category._id.toString(),
-      `Category ${category.name} deleted`,
+    await logActivity({
+      action: "DELETE_CATEGORY",
+      resource: "Category",
+      resourceId: category._id.toString(),
+      description: `Category ${category.name} deleted`,
       req,
-    );
+    });
 
     sendResponse(res, {
       statusCode: 200,

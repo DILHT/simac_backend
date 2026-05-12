@@ -10,6 +10,10 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 
+type LogActivityInput = CreateActivityLogDTO & {
+  req?: Pick<Request, "ip" | "headers">;
+};
+
 export const createActivityLog = asyncHandler(async (req, res) => {
   const body = req.body as CreateActivityLogDTO;
   const log = await ActivityLogModel.create(body);
@@ -21,23 +25,40 @@ export const createActivityLog = asyncHandler(async (req, res) => {
   });
 });
 
-export const logActivity = async (
-  action: string,
-  resource: string,
-  resourceId: string,
-  description: string,
-  req: Request,
-  success = true,
-) => {
-  await ActivityLogModel.create({
-    action,
-    resource,
-    resourceId,
-    description,
-    ipAddress: req.ip ?? null,
-    userAgent: req.headers["user-agent"] ?? null,
-    success,
-  }).catch(console.error);
+export const logActivity = async (input: LogActivityInput) => {
+  try {
+    const {
+      req,
+      actor = null,
+      actorName = null,
+      actorRole = null,
+      action,
+      resource,
+      resourceId = null,
+      description,
+      metadata = {},
+      success = true,
+      statusCode = null,
+      errorMessage = null,
+    } = input;
+    await ActivityLogModel.create({
+      actor,
+      actorName,
+      actorRole,
+      action,
+      resource,
+      resourceId,
+      description,
+      metadata,
+      ipAddress: input.ipAddress ?? req?.ip ?? null,
+      userAgent: input.userAgent ?? req?.headers["user-agent"] ?? null,
+      success,
+      statusCode,
+      errorMessage,
+    });
+  } catch (error) {
+    console.error("Failed to log activity:", error);
+  }
 };
 
 export const getActivityLogs = asyncHandler(async (req, res) => {

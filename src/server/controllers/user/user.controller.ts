@@ -59,13 +59,13 @@ export const createUser = asyncHandler(async (req, res) => {
 
   const user = await UserModel.create(body);
 
-  logActivity(
-    "CREATE",
-    "USER",
-    user._id.toString(),
-    `User ${user.firstName} ${user.lastName} (${user.email}) created`,
+  logActivity({
+    action: "CREATE",
+    resource: "USER",
+    resourceId: user._id.toString(),
+    description: `User ${user.firstName} ${user.lastName} (${user.email}) created`,
     req,
-  );
+  });
 
   sendResponse(res, {
     statusCode: 201,
@@ -85,13 +85,13 @@ export const updateUser = asyncHandler(async (req, res) => {
 
   if (!user) throw new ApiError(404, "User not found");
 
-  logActivity(
-    "UPDATE",
-    "USER",
-    user._id.toString(),
-    `User ${user.firstName} ${user.lastName} (${user.email}) updated`,
+  logActivity({
+    action: "UPDATE",
+    resource: "USER",
+    resourceId: user._id.toString(),
+    description: `User ${user.firstName} ${user.lastName} (${user.email}) updated`,
     req,
-  );
+  });
 
   sendResponse(res, {
     statusCode: 200,
@@ -105,13 +105,13 @@ export const deleteUser = asyncHandler(async (req, res) => {
 
   if (!user) throw new ApiError(404, "User not found");
 
-  logActivity(
-    "DELETE",
-    "USER",
-    user._id.toString(),
-    `User ${user.firstName} ${user.lastName} (${user.email}) deleted`,
+  logActivity({
+    action: "DELETE",
+    resource: "USER",
+    resourceId: user._id.toString(),
+    description: `User ${user.firstName} ${user.lastName} (${user.email}) deleted`,
     req,
-  );
+  });
 
   sendResponse(res, {
     statusCode: 200,

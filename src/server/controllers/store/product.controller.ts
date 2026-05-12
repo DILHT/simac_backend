@@ -1,0 +1,146 @@
+import type { Request, Response } from "express";
+import { asyncHandler } from "@/server/utils/asyncHandler";
+import { ApiError } from "@/server/utils/ApiError";
+import { sendResponse } from "@/server/utils/ApiResponse";
+import { ProductModel } from "@/server/models/store/product.model";
+import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { logActivity } from "../user/activity-log.controller";
+import {
+  normalizeProductImages,
+  syncInventoryRecord,
+} from "@/server/utils/store.utils";
+
+export const createProduct = asyncHandler(
+  async (req: Request, res: Response) => {
+    const product = await ProductModel.create({
+      ...req.body,
+      images: normalizeProductImages(req.body.images),
+    });
+
+    await syncInventoryRecord(
+      product._id.toString(),
+      product.stockQty ?? 0,
+      product.lowStockThreshold ?? 5,
+    );
+
+    await logActivity({
+      action: "CREATE_PRODUCT",
+      resource: "Product",
+      resourceId: product._id.toString(),
+      description: `Product ${product.name} created`,
+      metadata: { sku: product.sku },
+      req,
+    });
+
+    sendResponse(res, {
+      statusCode: 201,
+      message: "Product created successfully",
+      data: product,
+    });
+  },
+);
+
+export const getProducts = asyncHandler(async (req: Request, res: Response) => {
+  const { page, limit, skip } = getPagination(req.query);
+
+  const [products, total] = await Promise.all([
+    ProductModel.find()
+      .populate("categories")
+      .populate("promotion")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    ProductModel.countDocuments(),
+  ]);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Products fetched successfully",
+    data: products,
+    meta: getPaginationMeta(total, page, limit),
+  });
+});
+
+export const getProductById = asyncHandler(
+  async (req: Request, res: Response) => {
+    const product = await ProductModel.findById(req.params.id)
+      .populate("categories")
+      .populate("promotion");
+
+    if (!product) {
+      throw new ApiError(404, "Product not found");
+    }
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Product fetched successfully",
+      data: product,
+    });
+  },
+);
+
+export const updateProduct = asyncHandler(
+  async (req: Request, res: Response) => {
+    const updatePayload = {
+      ...req.body,
+      ...(req.body.images
+        ? { images: normalizeProductImages(req.body.images) }
+        : {}),
+    };
+
+    const product = await ProductModel.findByIdAndUpdate(
+      req.params.id,
+      updatePayload,
+      {
+        new: true,
+      },
+    );
+
+    if (!product) {
+      throw new ApiError(404, "Product not found");
+    }
+
+    await syncInventoryRecord(
+      product._id.toString(),
+      product.stockQty ?? 0,
+      product.lowStockThreshold ?? 5,
+    );
+
+    await logActivity({
+      action: "UPDATE_PRODUCT",
+      resource: "Product",
+      resourceId: product._id.toString(),
+      description: `Product ${product.name} updated`,
+      req,
+    });
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Product updated successfully",
+      data: product,
+    });
+  },
+);
+
+export const deleteProduct = asyncHandler(
+  async (req: Request, res: Response) => {
+    const product = await ProductModel.findByIdAndDelete(req.params.id);
+
+    if (!product) {
+      throw new ApiError(404, "Product not found");
+    }
+
+    await logActivity({
+      action: "DELETE_PRODUCT",
+      resource: "Product",
+      resourceId: product._id.toString(),
+      description: `Product ${product.name} deleted`,
+      req,
+    });
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Product deleted successfully",
+    });
+  },
+);

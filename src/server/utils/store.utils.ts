@@ -1,0 +1,256 @@
+import {
+  InventoryModel,
+  OrderModel,
+  ProductModel,
+  PromotionModel,
+} from "@/server/models/store";
+import { randomUUID } from "crypto";
+import type { CreateOrderDTO } from "../validations/store";
+import { ApiError } from "./ApiError";
+import { logActivity } from "../controllers/user/activity-log.controller";
+import { toImageObjects } from "./image";
+
+export function getOrderNumber() {
+  return `ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
+export function getInventoryStatus(quantity: number, threshold: number) {
+  if (quantity <= 0) return "out_of_stock" as const;
+  if (quantity <= threshold) return "low_stock" as const;
+  return "in_stock" as const;
+}
+
+export async function syncInventoryRecord(
+  productId: string,
+  quantity: number,
+  lowStockThreshold = 5,
+) {
+  return InventoryModel.findOneAndUpdate(
+    { product: productId },
+    {
+      product: productId,
+      quantity,
+      lowStockThreshold,
+      status: getInventoryStatus(quantity, lowStockThreshold),
+    },
+    {
+      upsert: true,
+      new: true,
+      setDefaultsOnInsert: true,
+    },
+  );
+}
+
+export async function syncProductStockQty(productId: string, quantity: number) {
+  return ProductModel.findByIdAndUpdate(productId, { stockQty: quantity });
+}
+
+export async function getActivePromotionByCode(code: string) {
+  const now = new Date();
+
+  return PromotionModel.findOne({
+    code: code.toUpperCase(),
+    isActive: true,
+    startDate: { $lte: now },
+    endDate: { $gte: now },
+  });
+}
+
+function matchesPromotion(
+  promotion: {
+    appliesToAllProducts: boolean;
+    products: Array<{ toString(): string }>;
+    categories: Array<{ toString(): string }>;
+  },
+  productId: string,
+  categoryIds: string[],
+) {
+  if (promotion.appliesToAllProducts) return true;
+
+  if (promotion.products.some((p) => p.toString() === productId)) {
+    return true;
+  }
+
+  return promotion.categories.some((category) =>
+    categoryIds.includes(category.toString()),
+  );
+}
+
+export function calculateDiscount(
+  price: number,
+  promotion: {
+    type: "percentage" | "fixed" | "free_shipping";
+    value: number;
+    maxDiscountAmount?: number | null;
+    appliesToAllProducts: boolean;
+    products: Array<{ toString(): string }>;
+    categories: Array<{ toString(): string }>;
+  } | null,
+  productId: string,
+  categoryIds: string[],
+) {
+  if (!promotion) return 0;
+  if (promotion.type === "free_shipping") return 0;
+  if (!matchesPromotion(promotion, productId, categoryIds)) return 0;
+
+  if (promotion.type === "percentage") {
+    let discount = (price * promotion.value) / 100;
+    if (
+      promotion.maxDiscountAmount !== null &&
+      promotion.maxDiscountAmount !== undefined
+    ) {
+      discount = Math.min(discount, promotion.maxDiscountAmount);
+    }
+    return discount;
+  }
+
+  if (promotion.type === "fixed") {
+    return Math.min(promotion.value, price);
+  }
+
+  return 0;
+}
+
+export async function placeOrder(input: CreateOrderDTO) {
+  const productIds = input.items.map((item) => item.product);
+  const products = await ProductModel.find({ _id: { $in: productIds } });
+
+  if (products.length !== productIds.length) {
+    throw new ApiError(400, "One or more products were not found");
+  }
+
+  const promotion = input.promotionCode
+    ? await getActivePromotionByCode(input.promotionCode)
+    : null;
+
+  let subtotal = 0;
+  let discountAmount = 0;
+  const orderItems: Array<{
+    product: unknown;
+    productName: string;
+    sku: string;
+    image: string | null;
+    unitPrice: number;
+    discountAmount: number;
+    finalUnitPrice: number;
+    quantity: number;
+    subtotal: number;
+  }> = [];
+
+  for (const item of input.items) {
+    const product = products.find((p) => p._id.toString() === item.product);
+
+    if (!product) {
+      throw new ApiError(400, "Product not found");
+    }
+
+    const inventory = await InventoryModel.findOne({ product: product._id });
+    const availableQty = inventory?.quantity ?? product.stockQty ?? 0;
+
+    if (availableQty < item.quantity) {
+      throw new ApiError(400, `Insufficient stock for ${product.name}`);
+    }
+
+    const categoryIds = (product.categories ?? []).map((cat) => cat.toString());
+    const unitDiscount = calculateDiscount(
+      product.price,
+      promotion,
+      product._id.toString(),
+      categoryIds,
+    );
+
+    const finalUnitPrice = Math.max(product.price - unitDiscount, 0);
+    const itemSubtotal = finalUnitPrice * item.quantity;
+
+    subtotal += product.price * item.quantity;
+    discountAmount += unitDiscount * item.quantity;
+
+    orderItems.push({
+      product: product._id,
+      productName: product.name,
+      sku: product.sku,
+      image: product.images?.[0]?.url ?? null,
+      unitPrice: product.price,
+      discountAmount: unitDiscount,
+      finalUnitPrice,
+      quantity: item.quantity,
+      subtotal: itemSubtotal,
+    });
+  }
+
+  const deliveryFee = 0;
+  const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
+
+  const order = await OrderModel.create({
+    orderNumber: getOrderNumber(),
+    customerName: input.customerName,
+    customerEmail: input.customerEmail,
+    customerPhone: input.customerPhone ?? null,
+    shippingAddress: input.shippingAddress,
+    items: orderItems,
+    subtotal,
+    discountAmount,
+    deliveryFee,
+    totalAmount,
+    currency: "USD",
+    promotionCode: input.promotionCode ?? null,
+    paymentStatus: "pending",
+    orderStatus: "pending",
+    notes: input.notes ?? null,
+    placedAt: new Date(),
+  });
+
+  for (const item of input.items) {
+    const product = products.find((p) => p._id.toString() === item.product);
+    if (!product) continue;
+
+    const inventory = await InventoryModel.findOne({ product: product._id });
+    const nextQty = Math.max((inventory?.quantity ?? 0) - item.quantity, 0);
+    const nextStatus = getInventoryStatus(
+      nextQty,
+      inventory?.lowStockThreshold ?? 5,
+    );
+
+    await InventoryModel.findOneAndUpdate(
+      { product: product._id },
+      {
+        product: product._id,
+        quantity: nextQty,
+        lowStockThreshold: inventory?.lowStockThreshold ?? 5,
+        status: nextStatus,
+      },
+      {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+      },
+    );
+
+    await syncProductStockQty(product._id.toString(), nextQty);
+  }
+
+  if (promotion) {
+    await PromotionModel.findByIdAndUpdate(promotion._id, {
+      $inc: { usedCount: 1 },
+    });
+  }
+
+  await logActivity({
+    action: "CREATE_ORDER",
+    resource: "Order",
+    resourceId: order._id.toString(),
+    description: `Order ${order.orderNumber} created`,
+    actorName: input.customerName,
+    metadata: {
+      customerEmail: input.customerEmail,
+      itemCount: input.items.length,
+      totalAmount,
+    },
+  });
+
+  return order;
+}
+
+export function normalizeProductImages(images?: string[]) {
+  return toImageObjects(images);
+}

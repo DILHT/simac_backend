@@ -1,4 +1,4 @@
-import { ActivityLogModel, UserModel } from "@/server/models/user";
+import { UserModel } from "@/server/models/user";
 import type {
   CreateUserDTO,
   UpdateUserDTO,
@@ -7,25 +7,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
-import type { Request } from "express";
-
-function logActivity(
-  action: string,
-  resourceId: string,
-  description: string,
-  req: Request,
-  success = true,
-) {
-  ActivityLogModel.create({
-    action,
-    resource: "User",
-    resourceId,
-    description,
-    ipAddress: req.ip ?? null,
-    userAgent: req.headers["user-agent"] ?? null,
-    success,
-  }).catch(console.error);
-}
+import { logActivity } from "./activity-log.controller";
 
 export const getUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
@@ -79,6 +61,7 @@ export const createUser = asyncHandler(async (req, res) => {
 
   logActivity(
     "CREATE",
+    "USER",
     user._id.toString(),
     `User ${user.firstName} ${user.lastName} (${user.email}) created`,
     req,
@@ -104,6 +87,7 @@ export const updateUser = asyncHandler(async (req, res) => {
 
   logActivity(
     "UPDATE",
+    "USER",
     user._id.toString(),
     `User ${user.firstName} ${user.lastName} (${user.email}) updated`,
     req,
@@ -123,6 +107,7 @@ export const deleteUser = asyncHandler(async (req, res) => {
 
   logActivity(
     "DELETE",
+    "USER",
     user._id.toString(),
     `User ${user.firstName} ${user.lastName} (${user.email}) deleted`,
     req,

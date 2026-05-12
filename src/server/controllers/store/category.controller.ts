@@ -1,0 +1,117 @@
+import { CategoryModel } from "@/server/models/store";
+import { ApiError } from "@/server/utils/ApiError";
+import { sendResponse } from "@/server/utils/ApiResponse";
+import { asyncHandler } from "@/server/utils/asyncHandler";
+import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import type { Request, Response } from "express";
+import { logActivity } from "../user/activity-log.controller";
+import type { CreateCategoryDTO } from "@/server/validations/store";
+
+export const createCategory = asyncHandler(
+  async (req: Request, res: Response) => {
+    const body = req.body as CreateCategoryDTO;
+
+    const category = await CategoryModel.create(body);
+
+    await logActivity(
+      "CREATE_CATEGORY",
+      "Category",
+      category._id.toString(),
+      `Category ${category.name} created`,
+      req,
+    );
+
+    sendResponse(res, {
+      statusCode: 201,
+      message: "Category created successfully",
+      data: category,
+    });
+  },
+);
+
+export const getCategories = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { page, limit, skip } = getPagination(req.query);
+
+    const [categories, total] = await Promise.all([
+      CategoryModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      CategoryModel.countDocuments(),
+    ]);
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Categories fetched successfully",
+      data: categories,
+      meta: getPaginationMeta(total, page, limit),
+    });
+  },
+);
+
+export const getCategoryById = asyncHandler(
+  async (req: Request, res: Response) => {
+    const category = await CategoryModel.findById(req.params.id);
+
+    if (!category) {
+      throw new ApiError(404, "Category not found");
+    }
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Category fetched successfully",
+      data: category,
+    });
+  },
+);
+
+export const updateCategory = asyncHandler(
+  async (req: Request, res: Response) => {
+    const category = await CategoryModel.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      {
+        new: true,
+      },
+    );
+
+    if (!category) {
+      throw new ApiError(404, "Category not found");
+    }
+
+    await logActivity(
+      "UPDATE_CATEGORY",
+      "Category",
+      category._id.toString(),
+      `Category ${category.name} updated`,
+      req,
+    );
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Category updated successfully",
+      data: category,
+    });
+  },
+);
+
+export const deleteCategory = asyncHandler(
+  async (req: Request, res: Response) => {
+    const category = await CategoryModel.findByIdAndDelete(req.params.id);
+
+    if (!category) {
+      throw new ApiError(404, "Category not found");
+    }
+
+    await logActivity(
+      "DELETE_CATEGORY",
+      "Category",
+      category._id.toString(),
+      `Category ${category.name} deleted`,
+      req,
+    );
+
+    sendResponse(res, {
+      statusCode: 200,
+      message: "Category deleted successfully",
+    });
+  },
+);

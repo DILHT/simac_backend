@@ -1,3 +1,5 @@
+import type { Request } from "express";
+
 import { ActivityLogModel } from "@/server/models/user";
 import type {
   ActivityLogQueryDTO,
@@ -18,6 +20,25 @@ export const createActivityLog = asyncHandler(async (req, res) => {
     data: log,
   });
 });
+
+export const logActivity = async (
+  action: string,
+  resource: string,
+  resourceId: string,
+  description: string,
+  req: Request,
+  success = true,
+) => {
+  await ActivityLogModel.create({
+    action,
+    resource,
+    resourceId,
+    description,
+    ipAddress: req.ip ?? null,
+    userAgent: req.headers["user-agent"] ?? null,
+    success,
+  }).catch(console.error);
+};
 
 export const getActivityLogs = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);

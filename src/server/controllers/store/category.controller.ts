@@ -14,7 +14,10 @@ export const createCategory = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateCategoryDTO;
 
-    const category = await CategoryModel.create(body);
+    const category = await CategoryModel.create({
+      ...body,
+      createdBy: "6a0482450d40ec4c10812170", // TODO: replace with actual user ID from auth middleware
+    });
 
     await logActivity({
       action: "CREATE_CATEGORY",

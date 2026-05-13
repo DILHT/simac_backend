@@ -5,7 +5,10 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import type { Request, Response } from "express";
 import { logActivity } from "../user/activity-log.controller";
-import type { CreateCategoryDTO } from "@/server/validations/store";
+import type {
+  CreateCategoryDTO,
+  UpdateCategoryDTO,
+} from "@/server/validations/store";
 
 export const createCategory = asyncHandler(
   async (req: Request, res: Response) => {
@@ -66,9 +69,10 @@ export const getCategoryById = asyncHandler(
 
 export const updateCategory = asyncHandler(
   async (req: Request, res: Response) => {
+    const body = req.body as UpdateCategoryDTO;
     const category = await CategoryModel.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      body,
       {
         new: true,
       },

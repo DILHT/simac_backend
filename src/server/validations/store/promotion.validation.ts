@@ -37,5 +37,22 @@ export const updatePromotionSchema = z.object({
   }),
 });
 
+export const setPromotionStatusSchema = z.object({
+  body: z.object({
+    isActive: z.boolean({
+      error: (issue) =>
+        issue.input === undefined
+          ? "isActive is required"
+          : "isActive must be a boolean",
+    }),
+  }),
+  params: z.object({
+    id: z.string().trim().min(1, "Promotion id is required"),
+  }),
+});
+
 export type CreatePromotionDTO = z.infer<typeof createPromotionSchema>["body"];
 export type UpdatePromotionDTO = z.infer<typeof updatePromotionSchema>["body"];
+export type SetPromotionStatusDTO = z.infer<
+  typeof setPromotionStatusSchema
+>["body"];

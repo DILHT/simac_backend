@@ -10,10 +10,12 @@ import {
 } from "../controllers/store/category.controller";
 import {
   createCategorySchema,
+  createInventorySchema,
   createProductSchema,
   createPromotionSchema,
   setPromotionStatusSchema,
   updateCategorySchema,
+  updateInventorySchema,
   updateProductSchema,
   updatePromotionSchema,
 } from "../validations/store";
@@ -33,6 +35,13 @@ import {
   setPromotionStatus,
   updatePromotion,
 } from "../controllers/store/promotion.controller";
+import {
+  createInventory,
+  deleteInventory,
+  getInventory,
+  getInventoryById,
+  updateInventory,
+} from "../controllers/store/inventory.controller";
 
 const storeRouter = Router();
 
@@ -108,6 +117,29 @@ storeRouter.delete(
   "/promotions/:id",
   validateRequest(idSchema),
   asyncHandler(deletePromotion),
+);
+
+// Inventory
+storeRouter.get("/inventory", asyncHandler(getInventory));
+storeRouter.get(
+  "/inventory/:id",
+  validateRequest(idSchema),
+  asyncHandler(getInventoryById),
+);
+storeRouter.post(
+  "/inventory",
+  validateRequest(createInventorySchema),
+  asyncHandler(createInventory),
+);
+storeRouter.put(
+  "/inventory/:id",
+  validateRequest(updateInventorySchema),
+  asyncHandler(updateInventory),
+);
+storeRouter.delete(
+  "/inventory/:id",
+  validateRequest(idSchema),
+  asyncHandler(deleteInventory),
 );
 
 export default storeRouter;

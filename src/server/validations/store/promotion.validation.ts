@@ -1,37 +1,75 @@
 import { z } from "zod";
 
 export const createPromotionSchema = z.object({
-  body: z.object({
-    title: z.string().trim().min(1, "Promotion title is required"),
-    code: z.string().trim().min(1, "Promotion code is required"),
-    type: z.enum(["percentage", "fixed", "free_shipping"]),
-    value: z.number().nonnegative("Promotion value cannot be negative"),
-    minOrderAmount: z.number().nonnegative().optional(),
-    maxDiscountAmount: z.number().nonnegative().optional().nullable(),
-    appliesToAllProducts: z.boolean().optional(),
-    products: z.array(z.string()).optional(),
-    categories: z.array(z.string()).optional(),
-    isActive: z.boolean().optional(),
-    startDate: z.coerce.date({ error: "Start date is required" }),
-    endDate: z.coerce.date({ error: "End date is required" }),
-  }),
+  body: z
+    .object({
+      title: z.string().trim().min(1, "Promotion title is required"),
+      code: z.string().trim().min(1, "Promotion code is required"),
+      type: z.enum(["percentage", "fixed", "free_shipping"]),
+      value: z.number().nonnegative("Promotion value cannot be negative"),
+      minOrderAmount: z.number().nonnegative().optional(),
+      maxDiscountAmount: z.number().nonnegative().optional().nullable(),
+      appliesToAllProducts: z.boolean().optional(),
+      products: z.array(z.string()).optional(),
+      categories: z.array(z.string()).optional(),
+      isActive: z.boolean().optional(),
+      startDate: z.coerce.date({ error: "Start date is required" }),
+      endDate: z.coerce.date({ error: "End date is required" }),
+    })
+    .superRefine((data, ctx) => {
+      if (data.endDate <= data.startDate) {
+        ctx.addIssue({
+          code: "custom",
+          message: "End date must be after start date",
+          path: ["endDate"],
+        });
+      }
+      if (data.type === "percentage" && data.value > 100) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Percentage discount cannot exceed 100%",
+          path: ["value"],
+        });
+      }
+    }),
 });
 
 export const updatePromotionSchema = z.object({
-  body: z.object({
-    title: z.string().trim().min(1).optional(),
-    code: z.string().trim().min(1).optional(),
-    type: z.enum(["percentage", "fixed", "free_shipping"]).optional(),
-    value: z.number().nonnegative().optional(),
-    minOrderAmount: z.number().nonnegative().optional(),
-    maxDiscountAmount: z.number().nonnegative().optional().nullable(),
-    appliesToAllProducts: z.boolean().optional(),
-    products: z.array(z.string()).optional(),
-    categories: z.array(z.string()).optional(),
-    isActive: z.boolean().optional(),
-    startDate: z.coerce.date().optional(),
-    endDate: z.coerce.date().optional(),
-  }),
+  body: z
+    .object({
+      title: z.string().trim().min(1).optional(),
+      code: z.string().trim().min(1).optional(),
+      type: z.enum(["percentage", "fixed", "free_shipping"]).optional(),
+      value: z.number().nonnegative().optional(),
+      minOrderAmount: z.number().nonnegative().optional(),
+      maxDiscountAmount: z.number().nonnegative().optional().nullable(),
+      appliesToAllProducts: z.boolean().optional(),
+      products: z.array(z.string()).optional(),
+      categories: z.array(z.string()).optional(),
+      isActive: z.boolean().optional(),
+      startDate: z.coerce.date().optional(),
+      endDate: z.coerce.date().optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (data.startDate && data.endDate && data.endDate <= data.startDate) {
+        ctx.addIssue({
+          code: "custom",
+          message: "End date must be after start date",
+          path: ["endDate"],
+        });
+      }
+      if (
+        data.type === "percentage" &&
+        data.value !== undefined &&
+        data.value > 100
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Percentage discount cannot exceed 100%",
+          path: ["value"],
+        });
+      }
+    }),
   params: z.object({
     id: z.string().trim().min(1, "Promotion id is required"),
   }),

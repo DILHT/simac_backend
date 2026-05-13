@@ -2,7 +2,10 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import { ProductModel } from "@/server/models/store/product.model";
+import {
+  InventoryModel,
+  ProductModel,
+} from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
 import {
@@ -129,6 +132,8 @@ export const deleteProduct = asyncHandler(
     if (!product) {
       throw new ApiError(404, "Product not found");
     }
+
+    await InventoryModel.deleteOne({ product: product._id });
 
     await logActivity({
       action: "DELETE_PRODUCT",

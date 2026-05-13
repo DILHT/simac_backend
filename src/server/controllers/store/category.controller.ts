@@ -1,4 +1,4 @@
-import { CategoryModel } from "@/server/models/store";
+import { CategoryModel, ProductModel } from "@/server/models/store";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
@@ -103,11 +103,24 @@ export const updateCategory = asyncHandler(
 
 export const deleteCategory = asyncHandler(
   async (req: Request, res: Response) => {
-    const category = await CategoryModel.findByIdAndDelete(req.params.id);
+    const category = await CategoryModel.findById(req.params.id);
 
     if (!category) {
       throw new ApiError(404, "Category not found");
     }
+
+    const assignedCount = await ProductModel.countDocuments({
+      categories: category._id,
+    });
+
+    if (assignedCount > 0) {
+      throw new ApiError(
+        409,
+        `Cannot delete category: ${assignedCount} product(s) are assigned to it`,
+      );
+    }
+
+    await category.deleteOne();
 
     await logActivity({
       action: "DELETE_CATEGORY",

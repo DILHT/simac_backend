@@ -111,9 +111,10 @@ export const updateInventory = asyncHandler(
       inventory.lowStockThreshold = body.lowStockThreshold;
     }
 
-    inventory.status =
-      body.status ??
-      getInventoryStatus(inventory.quantity, inventory.lowStockThreshold);
+    inventory.status = getInventoryStatus(
+      inventory.quantity,
+      inventory.lowStockThreshold,
+    );
 
     await inventory.save();
     await syncProductStockQty(inventory.product.toString(), inventory.quantity);

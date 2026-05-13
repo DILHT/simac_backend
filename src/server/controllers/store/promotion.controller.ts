@@ -6,14 +6,14 @@ import { PromotionModel } from "@/server/models/store/promotion.model";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
 import type {
-  CreateProductDTO,
+  CreatePromotionDTO,
   SetPromotionStatusDTO,
   UpdatePromotionDTO,
 } from "@/server/validations/store";
 
 export const createPromotion = asyncHandler(
   async (req: Request, res: Response) => {
-    const body = req.body as CreateProductDTO;
+    const body = req.body as CreatePromotionDTO;
     const promotion = await PromotionModel.create(body);
 
     await logActivity({

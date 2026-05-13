@@ -72,6 +72,11 @@ const PromotionSchema = new Schema(
       ref: "User",
       required: [true, "Promotion creator is required"],
     },
+    usedCount: {
+      type: Number,
+      default: 0,
+      min: [0, "Used count cannot be negative"],
+    },
   },
   { timestamps: true, versionKey: false },
 );

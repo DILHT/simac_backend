@@ -203,6 +203,17 @@ export async function placeOrder(input: CreateOrderDTO) {
         });
       }
 
+      if (
+        promotion &&
+        promotion.minOrderAmount > 0 &&
+        subtotal < promotion.minOrderAmount
+      ) {
+        throw new ApiError(
+          400,
+          `Minimum order amount of ${promotion.minOrderAmount} is required to use this promotion`,
+        );
+      }
+
       const deliveryFee = 0;
       const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
 

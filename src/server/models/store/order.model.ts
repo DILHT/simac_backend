@@ -109,8 +109,8 @@ const OrderSchema = new Schema(
     },
     customerPhone: {
       type: String,
+      required: [true, "Customer phone is required"],
       trim: true,
-      default: null,
     },
     shippingAddress: {
       type: ShippingAddressSchema,

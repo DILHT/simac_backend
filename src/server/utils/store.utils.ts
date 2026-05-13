@@ -5,6 +5,7 @@ import {
   PromotionModel,
 } from "@/server/models/store";
 import { randomUUID } from "crypto";
+import mongoose from "mongoose";
 import type { CreateOrderDTO } from "../validations/store";
 import { ApiError } from "./ApiError";
 import { logActivity } from "../controllers/user/activity-log.controller";
@@ -41,8 +42,16 @@ export async function syncInventoryRecord(
   );
 }
 
-export async function syncProductStockQty(productId: string, quantity: number) {
-  return ProductModel.findByIdAndUpdate(productId, { stockQty: quantity });
+export async function syncProductStockQty(
+  productId: string,
+  quantity: number,
+  session?: mongoose.ClientSession,
+) {
+  return ProductModel.findByIdAndUpdate(
+    productId,
+    { stockQty: quantity },
+    session ? { session } : {},
+  );
 }
 
 export async function getActivePromotionByCode(code: string) {
@@ -123,132 +132,158 @@ export async function placeOrder(input: CreateOrderDTO) {
     ? await getActivePromotionByCode(input.promotionCode)
     : null;
 
-  let subtotal = 0;
-  let discountAmount = 0;
-  const orderItems: Array<{
-    product: unknown;
-    productName: string;
-    sku: string;
-    image: string | null;
-    unitPrice: number;
-    discountAmount: number;
-    finalUnitPrice: number;
-    quantity: number;
-    subtotal: number;
-  }> = [];
+  const session = await mongoose.startSession();
+  let createdOrder: InstanceType<typeof OrderModel> | undefined;
 
-  for (const item of input.items) {
-    const product = products.find((p) => p._id.toString() === item.product);
+  try {
+    await session.withTransaction(async () => {
+      const inventories = await InventoryModel.find(
+        { product: { $in: productIds } },
+        null,
+        { session },
+      );
+      const inventoryMap = new Map(
+        inventories.map((inv) => [inv.product.toString(), inv]),
+      );
 
-    if (!product) {
-      throw new ApiError(400, "Product not found");
-    }
+      let subtotal = 0;
+      let discountAmount = 0;
+      const orderItems: Array<{
+        product: unknown;
+        productName: string;
+        sku: string;
+        image: string | null;
+        unitPrice: number;
+        discountAmount: number;
+        finalUnitPrice: number;
+        quantity: number;
+        subtotal: number;
+      }> = [];
 
-    const inventory = await InventoryModel.findOne({ product: product._id });
-    const availableQty = inventory?.quantity ?? product.stockQty ?? 0;
+      for (const item of input.items) {
+        const product = products.find((p) => p._id.toString() === item.product);
 
-    if (availableQty < item.quantity) {
-      throw new ApiError(400, `Insufficient stock for ${product.name}`);
-    }
+        if (!product) {
+          throw new ApiError(400, "Product not found");
+        }
 
-    const categoryIds = (product.categories ?? []).map((cat) => cat.toString());
-    const unitDiscount = calculateDiscount(
-      product.price,
-      promotion,
-      product._id.toString(),
-      categoryIds,
-    );
+        const inventory = inventoryMap.get(product._id.toString());
+        const availableQty = inventory?.quantity ?? product.stockQty ?? 0;
 
-    const finalUnitPrice = Math.max(product.price - unitDiscount, 0);
-    const itemSubtotal = finalUnitPrice * item.quantity;
+        if (availableQty < item.quantity) {
+          throw new ApiError(400, `Insufficient stock for ${product.name}`);
+        }
 
-    subtotal += product.price * item.quantity;
-    discountAmount += unitDiscount * item.quantity;
+        const categoryIds = (product.categories ?? []).map((cat) =>
+          cat.toString(),
+        );
+        const unitDiscount = calculateDiscount(
+          product.price,
+          promotion,
+          product._id.toString(),
+          categoryIds,
+        );
 
-    orderItems.push({
-      product: product._id,
-      productName: product.name,
-      sku: product.sku,
-      image: product.images?.[0]?.url ?? null,
-      unitPrice: product.price,
-      discountAmount: unitDiscount,
-      finalUnitPrice,
-      quantity: item.quantity,
-      subtotal: itemSubtotal,
+        const finalUnitPrice = Math.max(product.price - unitDiscount, 0);
+        const itemSubtotal = finalUnitPrice * item.quantity;
+
+        subtotal += product.price * item.quantity;
+        discountAmount += unitDiscount * item.quantity;
+
+        orderItems.push({
+          product: product._id,
+          productName: product.name,
+          sku: product.sku,
+          image: product.images?.[0]?.url ?? null,
+          unitPrice: product.price,
+          discountAmount: unitDiscount,
+          finalUnitPrice,
+          quantity: item.quantity,
+          subtotal: itemSubtotal,
+        });
+      }
+
+      const deliveryFee = 0;
+      const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
+
+      const [order] = await OrderModel.create(
+        [
+          {
+            orderNumber: getOrderNumber(),
+            customerName: input.customerName,
+            customerEmail: input.customerEmail,
+            customerPhone: input.customerPhone ?? null,
+            shippingAddress: input.shippingAddress,
+            items: orderItems,
+            subtotal,
+            discountAmount,
+            deliveryFee,
+            totalAmount,
+            currency: "USD",
+            promotionCode: input.promotionCode ?? null,
+            paymentStatus: "pending",
+            orderStatus: "pending",
+            notes: input.notes ?? null,
+            placedAt: new Date(),
+          },
+        ],
+        { session },
+      );
+      createdOrder = order;
+
+      for (const item of input.items) {
+        const product = products.find((p) => p._id.toString() === item.product);
+        if (!product) continue;
+
+        const inventory = inventoryMap.get(product._id.toString());
+        const nextQty = Math.max((inventory?.quantity ?? 0) - item.quantity, 0);
+        const nextStatus = getInventoryStatus(
+          nextQty,
+          inventory?.lowStockThreshold ?? 5,
+        );
+
+        await InventoryModel.findOneAndUpdate(
+          { product: product._id },
+          {
+            product: product._id,
+            quantity: nextQty,
+            lowStockThreshold: inventory?.lowStockThreshold ?? 5,
+            status: nextStatus,
+          },
+          { upsert: true, new: true, setDefaultsOnInsert: true, session },
+        );
+
+        await syncProductStockQty(product._id.toString(), nextQty, session);
+      }
+
+      if (promotion) {
+        await PromotionModel.findByIdAndUpdate(
+          promotion._id,
+          { $inc: { usedCount: 1 } },
+          { session },
+        );
+      }
     });
+  } finally {
+    await session.endSession();
   }
 
-  const deliveryFee = 0;
-  const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
-
-  const order = await OrderModel.create({
-    orderNumber: getOrderNumber(),
-    customerName: input.customerName,
-    customerEmail: input.customerEmail,
-    customerPhone: input.customerPhone ?? null,
-    shippingAddress: input.shippingAddress,
-    items: orderItems,
-    subtotal,
-    discountAmount,
-    deliveryFee,
-    totalAmount,
-    currency: "USD",
-    promotionCode: input.promotionCode ?? null,
-    paymentStatus: "pending",
-    orderStatus: "pending",
-    notes: input.notes ?? null,
-    placedAt: new Date(),
-  });
-
-  for (const item of input.items) {
-    const product = products.find((p) => p._id.toString() === item.product);
-    if (!product) continue;
-
-    const inventory = await InventoryModel.findOne({ product: product._id });
-    const nextQty = Math.max((inventory?.quantity ?? 0) - item.quantity, 0);
-    const nextStatus = getInventoryStatus(
-      nextQty,
-      inventory?.lowStockThreshold ?? 5,
-    );
-
-    await InventoryModel.findOneAndUpdate(
-      { product: product._id },
-      {
-        product: product._id,
-        quantity: nextQty,
-        lowStockThreshold: inventory?.lowStockThreshold ?? 5,
-        status: nextStatus,
-      },
-      {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true,
-      },
-    );
-
-    await syncProductStockQty(product._id.toString(), nextQty);
-  }
-
-  if (promotion) {
-    await PromotionModel.findByIdAndUpdate(promotion._id, {
-      $inc: { usedCount: 1 },
-    });
-  }
+  if (!createdOrder) throw new ApiError(500, "Failed to create order");
 
   await logActivity({
     action: "CREATE_ORDER",
     resource: "Order",
-    resourceId: order._id.toString(),
-    description: `Order ${order.orderNumber} created`,
+    resourceId: createdOrder._id.toString(),
+    description: `Order ${createdOrder.orderNumber} created`,
     actorName: input.customerName,
     metadata: {
       customerEmail: input.customerEmail,
       itemCount: input.items.length,
-      totalAmount,
+      totalAmount: createdOrder.totalAmount,
     },
   });
 
-  return order;
+  return createdOrder;
 }
 
 export function normalizeProductImages(images?: string[]) {

@@ -2,10 +2,14 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import { OrderModel } from "@/server/models/store/order.model";
+import { InventoryModel, OrderModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
-import { placeOrder } from "@/server/utils/store.utils";
+import {
+  getInventoryStatus,
+  placeOrder,
+  syncProductStockQty,
+} from "@/server/utils/store.utils";
 import type {
   CreateOrderDTO,
   UpdateOrderDTO,
@@ -70,14 +74,37 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
   }
 
   if (body.orderStatus !== undefined) {
+    const previousStatus = order.orderStatus;
     order.orderStatus = body.orderStatus;
+
+    if (body.orderStatus === "processing" && !order.shippedAt) {
+      order.shippedAt = new Date();
+    }
 
     if (body.orderStatus === "completed" && !order.deliveredAt) {
       order.deliveredAt = new Date();
     }
 
     if (body.orderStatus === "cancelled" && !order.cancelledAt) {
+      if (previousStatus === "completed") {
+        throw new ApiError(400, "Cannot cancel a completed order");
+      }
       order.cancelledAt = new Date();
+
+      for (const item of order.items) {
+        const inventory = await InventoryModel.findOne({ product: item.product });
+        const nextQty = (inventory?.quantity ?? 0) + item.quantity;
+        const nextStatus = getInventoryStatus(
+          nextQty,
+          inventory?.lowStockThreshold ?? 5,
+        );
+        await InventoryModel.findOneAndUpdate(
+          { product: item.product },
+          { quantity: nextQty, status: nextStatus },
+          { new: true },
+        );
+        await syncProductStockQty(item.product.toString(), nextQty);
+      }
     }
   }
 

@@ -9,13 +9,16 @@ import type {
   CreateCategoryDTO,
   UpdateCategoryDTO,
 } from "@/server/validations/store";
+import slugify from "slugify";
 
 export const createCategory = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateCategoryDTO;
+    const slug = body.slug ?? slugify(body.name, { lower: true, strict: true });
 
     const category = await CategoryModel.create({
       ...body,
+      slug,
       createdBy: "6a0482450d40ec4c10812170", // TODO: replace with actual user ID from auth middleware
     });
 
@@ -73,9 +76,16 @@ export const getCategoryById = asyncHandler(
 export const updateCategory = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as UpdateCategoryDTO;
+    const updatePayload = {
+      ...body,
+      ...(body.name && !body.slug
+        ? { slug: slugify(body.name, { lower: true, strict: true }) }
+        : {}),
+    };
+
     const category = await CategoryModel.findByIdAndUpdate(
       req.params.id,
-      body,
+      updatePayload,
       {
         new: true,
       },

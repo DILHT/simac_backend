@@ -12,11 +12,15 @@ import {
   normalizeProductImages,
   syncInventoryRecord,
 } from "@/server/utils/store.utils";
+import slugify from "slugify";
 
 export const createProduct = asyncHandler(
   async (req: Request, res: Response) => {
+    const slug = req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
+
     const product = await ProductModel.create({
       ...req.body,
+      slug,
       images: normalizeProductImages(req.body.images),
     });
 
@@ -88,6 +92,9 @@ export const updateProduct = asyncHandler(
       ...req.body,
       ...(req.body.images
         ? { images: normalizeProductImages(req.body.images) }
+        : {}),
+      ...(req.body.name && !req.body.slug
+        ? { slug: slugify(req.body.name, { lower: true, strict: true }) }
         : {}),
     };
 

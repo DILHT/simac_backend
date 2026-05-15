@@ -121,6 +121,11 @@ const ProductSchema = new Schema(
       index: true,
     },
 
+    promotion: {
+      type: Schema.Types.ObjectId,
+      ref: "Promotion",
+      default: null,
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",

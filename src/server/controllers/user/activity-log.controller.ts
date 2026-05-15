@@ -1,3 +1,5 @@
+import type { Request } from "express";
+
 import { ActivityLogModel } from "@/server/models/user";
 import type {
   ActivityLogQueryDTO,
@@ -7,6 +9,10 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+
+type LogActivityInput = CreateActivityLogDTO & {
+  req?: Pick<Request, "ip" | "headers">;
+};
 
 export const createActivityLog = asyncHandler(async (req, res) => {
   const body = req.body as CreateActivityLogDTO;
@@ -18,6 +24,42 @@ export const createActivityLog = asyncHandler(async (req, res) => {
     data: log,
   });
 });
+
+export const logActivity = async (input: LogActivityInput) => {
+  try {
+    const {
+      req,
+      actor = null,
+      actorName = null,
+      actorRole = null,
+      action,
+      resource,
+      resourceId = null,
+      description,
+      metadata = {},
+      success = true,
+      statusCode = null,
+      errorMessage = null,
+    } = input;
+    await ActivityLogModel.create({
+      actor,
+      actorName,
+      actorRole,
+      action,
+      resource,
+      resourceId,
+      description,
+      metadata,
+      ipAddress: input.ipAddress ?? req?.ip ?? null,
+      userAgent: input.userAgent ?? req?.headers["user-agent"] ?? null,
+      success,
+      statusCode,
+      errorMessage,
+    });
+  } catch (error) {
+    console.error("Failed to log activity:", error);
+  }
+};
 
 export const getActivityLogs = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);

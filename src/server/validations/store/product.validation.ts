@@ -9,7 +9,7 @@ const productImageSchema = z.object({
 export const createProductSchema = z.object({
   body: z.object({
     name: z.string().trim().min(1, "Product name is required"),
-    slug: z.string().trim().min(1, "Product slug is required"),
+    slug: z.string().trim().min(1).optional(),
     sku: z.string().trim().min(1, "Product SKU is required"),
     description: z.string().trim().min(1, "Product description is required"),
     price: z.number().nonnegative("Product price cannot be negative"),

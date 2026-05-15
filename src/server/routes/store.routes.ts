@@ -10,7 +10,6 @@ import {
 } from "../controllers/store/category.controller";
 import {
   createCategorySchema,
-  createInventorySchema,
   createOrderSchema,
   createProductSchema,
   createPromotionSchema,
@@ -38,8 +37,6 @@ import {
   updatePromotion,
 } from "../controllers/store/promotion.controller";
 import {
-  createInventory,
-  deleteInventory,
   getInventory,
   getInventoryById,
   updateInventory,
@@ -134,20 +131,10 @@ storeRouter.get(
   validateRequest(idSchema),
   asyncHandler(getInventoryById),
 );
-storeRouter.post(
-  "/inventory",
-  validateRequest(createInventorySchema),
-  asyncHandler(createInventory),
-);
 storeRouter.put(
   "/inventory/:id",
   validateRequest(updateInventorySchema),
   asyncHandler(updateInventory),
-);
-storeRouter.delete(
-  "/inventory/:id",
-  validateRequest(idSchema),
-  asyncHandler(deleteInventory),
 );
 
 // orders

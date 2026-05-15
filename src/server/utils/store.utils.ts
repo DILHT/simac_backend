@@ -282,6 +282,16 @@ export async function placeOrder(input: CreateOrderDTO) {
   if (!createdOrder) throw new ApiError(500, "Failed to create order");
 
   await logActivity({
+    action: "AUTO_DEDUCT_INVENTORY",
+    resource: "Inventory",
+    resourceId: createdOrder._id.toString(),
+    description: `Inventory auto-deducted for order ${createdOrder.orderNumber}`,
+    actorName: "system",
+    actorRole: "system",
+    metadata: { orderId: createdOrder._id.toString(), itemCount: input.items.length },
+  });
+
+  await logActivity({
     action: "CREATE_ORDER",
     resource: "Order",
     resourceId: createdOrder._id.toString(),

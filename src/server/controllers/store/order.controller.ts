@@ -105,6 +105,16 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
         );
         await syncProductStockQty(item.product.toString(), nextQty);
       }
+
+      await logActivity({
+        action: "AUTO_RESTORE_INVENTORY",
+        resource: "Inventory",
+        resourceId: order._id.toString(),
+        description: `Inventory auto-restored for cancelled order ${order.orderNumber}`,
+        actorName: "system",
+        actorRole: "system",
+        metadata: { orderId: order._id.toString(), itemCount: order.items.length },
+      });
     }
   }
 

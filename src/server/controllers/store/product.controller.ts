@@ -31,6 +31,16 @@ export const createProduct = asyncHandler(
     );
 
     await logActivity({
+      action: "AUTO_CREATE_INVENTORY",
+      resource: "Inventory",
+      resourceId: product._id.toString(),
+      description: `Inventory auto-created for product ${product.name}`,
+      actorName: "system",
+      actorRole: "system",
+      metadata: { productId: product._id.toString(), quantity: product.stockQty ?? 0 },
+    });
+
+    await logActivity({
       action: "CREATE_PRODUCT",
       resource: "Product",
       resourceId: product._id.toString(),
@@ -117,6 +127,16 @@ export const updateProduct = asyncHandler(
     );
 
     await logActivity({
+      action: "AUTO_SYNC_INVENTORY",
+      resource: "Inventory",
+      resourceId: product._id.toString(),
+      description: `Inventory auto-synced for product ${product.name}`,
+      actorName: "system",
+      actorRole: "system",
+      metadata: { productId: product._id.toString(), stockQty: product.stockQty ?? 0 },
+    });
+
+    await logActivity({
       action: "UPDATE_PRODUCT",
       resource: "Product",
       resourceId: product._id.toString(),
@@ -141,6 +161,16 @@ export const deleteProduct = asyncHandler(
     }
 
     await InventoryModel.deleteOne({ product: product._id });
+
+    await logActivity({
+      action: "AUTO_DELETE_INVENTORY",
+      resource: "Inventory",
+      resourceId: product._id.toString(),
+      description: `Inventory auto-deleted for product ${product.name}`,
+      actorName: "system",
+      actorRole: "system",
+      metadata: { productId: product._id.toString() },
+    });
 
     await logActivity({
       action: "DELETE_PRODUCT",

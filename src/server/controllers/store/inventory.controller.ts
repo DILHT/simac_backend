@@ -9,50 +9,7 @@ import {
   syncProductStockQty,
 } from "@/server/utils/store.utils";
 import { logActivity } from "../user/activity-log.controller";
-import type {
-  CreateInventoryDTO,
-  UpdateInventoryDTO,
-} from "@/server/validations/store";
-
-export const createInventory = asyncHandler(
-  async (req: Request, res: Response) => {
-    const body = req.body as CreateInventoryDTO;
-
-    const quantity = body.quantity ?? 0;
-    const lowStockThreshold = body.lowStockThreshold ?? 5;
-
-    const inventory = await InventoryModel.findOneAndUpdate(
-      { product: body.product },
-      {
-        product: body.product,
-        quantity,
-        lowStockThreshold,
-        status: getInventoryStatus(quantity, lowStockThreshold),
-      },
-      {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true,
-      },
-    );
-
-    await syncProductStockQty(body.product, quantity);
-
-    await logActivity({
-      action: "CREATE_INVENTORY",
-      resource: "Inventory",
-      resourceId: inventory._id.toString(),
-      description: `Inventory created for product ${body.product}`,
-      metadata: { quantity, lowStockThreshold },
-    });
-
-    sendResponse(res, {
-      statusCode: 201,
-      message: "Inventory created successfully",
-      data: inventory,
-    });
-  },
-);
+import type { UpdateInventoryDTO } from "@/server/validations/store";
 
 export const getInventory = asyncHandler(
   async (req: Request, res: Response) => {
@@ -135,26 +92,3 @@ export const updateInventory = asyncHandler(
   },
 );
 
-export const deleteInventory = asyncHandler(
-  async (req: Request, res: Response) => {
-    const inventory = await InventoryModel.findByIdAndDelete(req.params.id);
-
-    if (!inventory) {
-      throw new ApiError(404, "Inventory not found");
-    }
-
-    await syncProductStockQty(inventory.product.toString(), 0);
-
-    await logActivity({
-      action: "DELETE_INVENTORY",
-      resource: "Inventory",
-      resourceId: inventory._id.toString(),
-      description: `Inventory deleted for product ${inventory.product.toString()}`,
-    });
-
-    sendResponse(res, {
-      statusCode: 200,
-      message: "Inventory deleted successfully",
-    });
-  },
-);

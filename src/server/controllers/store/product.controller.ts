@@ -2,25 +2,27 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import {
-  InventoryModel,
-  ProductModel,
-} from "@/server/models/store";
+import { InventoryModel, ProductModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
 import {
-  normalizeProductImages,
   syncInventoryRecord,
+  getActivePromotions,
+  applyPromotionPricing,
 } from "@/server/utils/store.utils";
 import slugify from "slugify";
+import { getActorId } from "@/server/utils/request.utils";
+import { normalizeProductImages } from "@/server/utils/image";
 
 export const createProduct = asyncHandler(
   async (req: Request, res: Response) => {
-    const slug = req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
+    const slug =
+      req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
 
     const product = await ProductModel.create({
       ...req.body,
       slug,
+      createdBy: getActorId(req),
       images: normalizeProductImages(req.body.images),
     });
 
@@ -37,7 +39,10 @@ export const createProduct = asyncHandler(
       description: `Inventory auto-created for product ${product.name}`,
       actorName: "system",
       actorRole: "system",
-      metadata: { productId: product._id.toString(), quantity: product.stockQty ?? 0 },
+      metadata: {
+        productId: product._id.toString(),
+        quantity: product.stockQty ?? 0,
+      },
     });
 
     await logActivity({
@@ -60,15 +65,21 @@ export const createProduct = asyncHandler(
 export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
 
-  const [products, total] = await Promise.all([
+  const [rawProducts, total, activePromotions] = await Promise.all([
     ProductModel.find()
       .populate("categories")
-      .populate("promotion")
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(limit),
+      .limit(limit)
+      .lean(),
     ProductModel.countDocuments(),
+    getActivePromotions(),
   ]);
+
+  const products = rawProducts.map((product) => {
+    const pricing = applyPromotionPricing(product, activePromotions);
+    return pricing ? { ...product, ...pricing } : product;
+  });
 
   sendResponse(res, {
     statusCode: 200,
@@ -80,13 +91,17 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
 
 export const getProductById = asyncHandler(
   async (req: Request, res: Response) => {
-    const product = await ProductModel.findById(req.params.id)
-      .populate("categories")
-      .populate("promotion");
+    const [rawProduct, activePromotions] = await Promise.all([
+      ProductModel.findById(req.params.id).populate("categories").lean(),
+      getActivePromotions(),
+    ]);
 
-    if (!product) {
+    if (!rawProduct) {
       throw new ApiError(404, "Product not found");
     }
+
+    const pricing = applyPromotionPricing(rawProduct, activePromotions);
+    const product = pricing ? { ...rawProduct, ...pricing } : rawProduct;
 
     sendResponse(res, {
       statusCode: 200,
@@ -133,7 +148,10 @@ export const updateProduct = asyncHandler(
       description: `Inventory auto-synced for product ${product.name}`,
       actorName: "system",
       actorRole: "system",
-      metadata: { productId: product._id.toString(), stockQty: product.stockQty ?? 0 },
+      metadata: {
+        productId: product._id.toString(),
+        stockQty: product.stockQty ?? 0,
+      },
     });
 
     await logActivity({

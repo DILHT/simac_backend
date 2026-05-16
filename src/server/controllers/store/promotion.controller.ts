@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { getActorId } from "@/server/utils/request.utils";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -14,7 +15,7 @@ import type {
 export const createPromotion = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreatePromotionDTO;
-    const promotion = await PromotionModel.create(body);
+    const promotion = await PromotionModel.create({ ...body, createdBy: getActorId(req) });
 
     await logActivity({
       action: "CREATE_PROMOTION",

@@ -9,7 +9,6 @@ import mongoose from "mongoose";
 import type { CreateOrderDTO } from "../validations/store";
 import { ApiError } from "./ApiError";
 import { logActivity } from "../controllers/user/activity-log.controller";
-import { toImageObjects } from "./image";
 
 export function getOrderNumber() {
   return `ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -52,6 +51,52 @@ export async function syncProductStockQty(
     { stockQty: quantity },
     session ? { session } : {},
   );
+}
+
+export async function getActivePromotions() {
+  const now = new Date();
+  return PromotionModel.find({
+    isActive: true,
+    startDate: { $lte: now },
+    endDate: { $gte: now },
+  }).lean();
+}
+
+type ActivePromotion = Awaited<ReturnType<typeof getActivePromotions>>[number];
+
+export function applyPromotionPricing(
+  product: {
+    _id: { toString(): string };
+    price: number;
+    categories?: Array<{ toString(): string }>;
+  },
+  promotions: ActivePromotion[],
+) {
+  const productId = product._id.toString();
+  const categoryIds = (product.categories ?? []).map((c) => c.toString());
+
+  let bestDiscount = 0;
+  let bestPromotion: ActivePromotion | null = null;
+
+  for (const promotion of promotions) {
+    const discount = calculateDiscount(product.price, promotion, productId, categoryIds);
+    if (discount > bestDiscount) {
+      bestDiscount = discount;
+      bestPromotion = promotion;
+    }
+  }
+
+  if (!bestPromotion || bestDiscount === 0) return null;
+
+  return {
+    salePrice: Math.round(Math.max(product.price - bestDiscount, 0) * 100) / 100,
+    appliedPromotion: {
+      title: bestPromotion.title,
+      code: bestPromotion.code,
+      type: bestPromotion.type,
+      value: bestPromotion.value,
+    },
+  };
 }
 
 export async function getActivePromotionByCode(code: string) {
@@ -131,6 +176,10 @@ export async function placeOrder(input: CreateOrderDTO) {
   const promotion = input.promotionCode
     ? await getActivePromotionByCode(input.promotionCode)
     : null;
+
+  if (input.promotionCode && !promotion) {
+    throw new ApiError(400, "Promotion code is invalid or has expired");
+  }
 
   const session = await mongoose.startSession();
   let createdOrder: InstanceType<typeof OrderModel> | undefined;
@@ -214,6 +263,7 @@ export async function placeOrder(input: CreateOrderDTO) {
         );
       }
 
+      // TODO: calculate real delivery fee and apply free_shipping promotions against it
       const deliveryFee = 0;
       const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
 
@@ -288,7 +338,10 @@ export async function placeOrder(input: CreateOrderDTO) {
     description: `Inventory auto-deducted for order ${createdOrder.orderNumber}`,
     actorName: "system",
     actorRole: "system",
-    metadata: { orderId: createdOrder._id.toString(), itemCount: input.items.length },
+    metadata: {
+      orderId: createdOrder._id.toString(),
+      itemCount: input.items.length,
+    },
   });
 
   await logActivity({
@@ -305,8 +358,4 @@ export async function placeOrder(input: CreateOrderDTO) {
   });
 
   return createdOrder;
-}
-
-export function normalizeProductImages(images?: string[]) {
-  return toImageObjects(images);
 }

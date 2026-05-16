@@ -19,8 +19,14 @@ export interface IProduct {
   sku: string;
   description: string;
   price: number;
-  compareAtPrice?: number | null;
   costPrice?: number | null;
+  salePrice?: number;
+  appliedPromotion?: {
+    title: string;
+    code: string;
+    type: string;
+    value: number;
+  } | null;
   currency: string;
   images: IProductImage[];
   categories: string[];
@@ -30,7 +36,6 @@ export interface IProduct {
   trackStock: boolean;
   isFeatured: boolean;
   status: ProductStatus;
-  promotion?: string | null;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;

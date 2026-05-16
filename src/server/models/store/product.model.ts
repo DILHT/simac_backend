@@ -77,11 +77,6 @@ const ProductSchema = new Schema(
       required: [true, "Product price is required"],
       min: [0, "Product price cannot be negative"],
     },
-    compareAtPrice: {
-      type: Number,
-      default: null,
-      min: [0, "Compare-at price cannot be negative"],
-    },
     costPrice: {
       type: Number,
       default: null,
@@ -121,11 +116,6 @@ const ProductSchema = new Schema(
       index: true,
     },
 
-    promotion: {
-      type: Schema.Types.ObjectId,
-      ref: "Promotion",
-      default: null,
-    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",

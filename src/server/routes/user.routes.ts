@@ -3,7 +3,9 @@ import { Router } from "express";
 import {
   activityLogQuerySchema,
   createActivityLogSchema,
+  createPermissionSchema,
   createUserSchema,
+  updatePermissionSchema,
   updateUserSchema,
 } from "../validations/user";
 import {
@@ -22,6 +24,13 @@ import {
 import { validateRequest } from "../middleware/validate-request";
 import { asyncHandler } from "../utils/asyncHandler";
 import { idSchema } from "../validations/common/id.validation";
+import {
+  createPermission,
+  deletePermission,
+  getPermissionById,
+  getPermissions,
+  updatePermission,
+} from "../controllers/user/permission.controller";
 
 const userRouter = Router();
 
@@ -68,6 +77,29 @@ userRouter.delete(
   "/users/:id",
   validateRequest(idSchema),
   asyncHandler(deleteUser),
+);
+
+// Permissions
+userRouter.get("/permissions", asyncHandler(getPermissions));
+userRouter.get(
+  "/permissions/:id",
+  validateRequest(idSchema),
+  asyncHandler(getPermissionById),
+);
+userRouter.post(
+  "/permissions",
+  validateRequest(createPermissionSchema),
+  asyncHandler(createPermission),
+);
+userRouter.put(
+  "/permissions/:id",
+  validateRequest(updatePermissionSchema),
+  asyncHandler(updatePermission),
+);
+userRouter.delete(
+  "/permissions/:id",
+  validateRequest(idSchema),
+  asyncHandler(deletePermission),
 );
 
 export default userRouter;

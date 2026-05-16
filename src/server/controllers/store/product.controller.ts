@@ -2,22 +2,18 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import {
-  InventoryModel,
-  ProductModel,
-} from "@/server/models/store";
+import { InventoryModel, ProductModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
-import {
-  normalizeProductImages,
-  syncInventoryRecord,
-} from "@/server/utils/store.utils";
+import { syncInventoryRecord } from "@/server/utils/store.utils";
 import slugify from "slugify";
 import { getActorId } from "@/server/utils/request.utils";
+import { normalizeProductImages } from "@/server/utils/image";
 
 export const createProduct = asyncHandler(
   async (req: Request, res: Response) => {
-    const slug = req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
+    const slug =
+      req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
 
     const product = await ProductModel.create({
       ...req.body,
@@ -39,7 +35,10 @@ export const createProduct = asyncHandler(
       description: `Inventory auto-created for product ${product.name}`,
       actorName: "system",
       actorRole: "system",
-      metadata: { productId: product._id.toString(), quantity: product.stockQty ?? 0 },
+      metadata: {
+        productId: product._id.toString(),
+        quantity: product.stockQty ?? 0,
+      },
     });
 
     await logActivity({
@@ -135,7 +134,10 @@ export const updateProduct = asyncHandler(
       description: `Inventory auto-synced for product ${product.name}`,
       actorName: "system",
       actorRole: "system",
-      metadata: { productId: product._id.toString(), stockQty: product.stockQty ?? 0 },
+      metadata: {
+        productId: product._id.toString(),
+        stockQty: product.stockQty ?? 0,
+      },
     });
 
     await logActivity({

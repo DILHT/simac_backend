@@ -9,7 +9,6 @@ import mongoose from "mongoose";
 import type { CreateOrderDTO } from "../validations/store";
 import { ApiError } from "./ApiError";
 import { logActivity } from "../controllers/user/activity-log.controller";
-import { toImageObjects } from "./image";
 
 export function getOrderNumber() {
   return `ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -288,7 +287,10 @@ export async function placeOrder(input: CreateOrderDTO) {
     description: `Inventory auto-deducted for order ${createdOrder.orderNumber}`,
     actorName: "system",
     actorRole: "system",
-    metadata: { orderId: createdOrder._id.toString(), itemCount: input.items.length },
+    metadata: {
+      orderId: createdOrder._id.toString(),
+      itemCount: input.items.length,
+    },
   });
 
   await logActivity({
@@ -305,8 +307,4 @@ export async function placeOrder(input: CreateOrderDTO) {
   });
 
   return createdOrder;
-}
-
-export function normalizeProductImages(images?: string[]) {
-  return toImageObjects(images);
 }

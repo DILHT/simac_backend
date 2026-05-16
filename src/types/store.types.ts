@@ -4,7 +4,7 @@ import type {
   PaymentStatus,
   ProductStatus,
   PromotionType,
-} from "./store.enums";
+} from "./enums";
 
 export interface IProductImage {
   url: string;

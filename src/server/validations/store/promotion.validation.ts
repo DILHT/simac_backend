@@ -31,6 +31,18 @@ export const createPromotionSchema = z.object({
           path: ["value"],
         });
       }
+      if (
+        data.appliesToAllProducts === false &&
+        !data.products?.length &&
+        !data.categories?.length
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Promotion must target at least one product or category when not applying to all products",
+          path: ["appliesToAllProducts"],
+        });
+      }
     }),
 });
 
@@ -67,6 +79,20 @@ export const updatePromotionSchema = z.object({
           code: "custom",
           message: "Percentage discount cannot exceed 100%",
           path: ["value"],
+        });
+      }
+      if (
+        data.appliesToAllProducts === false &&
+        data.products !== undefined &&
+        data.categories !== undefined &&
+        !data.products.length &&
+        !data.categories.length
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "Promotion must target at least one product or category when not applying to all products",
+          path: ["appliesToAllProducts"],
         });
       }
     }),

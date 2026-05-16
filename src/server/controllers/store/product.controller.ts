@@ -5,7 +5,11 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { InventoryModel, ProductModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
-import { syncInventoryRecord } from "@/server/utils/store.utils";
+import {
+  syncInventoryRecord,
+  getActivePromotions,
+  applyPromotionPricing,
+} from "@/server/utils/store.utils";
 import slugify from "slugify";
 import { getActorId } from "@/server/utils/request.utils";
 import { normalizeProductImages } from "@/server/utils/image";
@@ -61,15 +65,21 @@ export const createProduct = asyncHandler(
 export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
 
-  const [products, total] = await Promise.all([
+  const [rawProducts, total, activePromotions] = await Promise.all([
     ProductModel.find()
       .populate("categories")
-      .populate("promotion")
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(limit),
+      .limit(limit)
+      .lean(),
     ProductModel.countDocuments(),
+    getActivePromotions(),
   ]);
+
+  const products = rawProducts.map((product) => {
+    const pricing = applyPromotionPricing(product, activePromotions);
+    return pricing ? { ...product, ...pricing } : product;
+  });
 
   sendResponse(res, {
     statusCode: 200,
@@ -81,13 +91,17 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
 
 export const getProductById = asyncHandler(
   async (req: Request, res: Response) => {
-    const product = await ProductModel.findById(req.params.id)
-      .populate("categories")
-      .populate("promotion");
+    const [rawProduct, activePromotions] = await Promise.all([
+      ProductModel.findById(req.params.id).populate("categories").lean(),
+      getActivePromotions(),
+    ]);
 
-    if (!product) {
+    if (!rawProduct) {
       throw new ApiError(404, "Product not found");
     }
+
+    const pricing = applyPromotionPricing(rawProduct, activePromotions);
+    const product = pricing ? { ...rawProduct, ...pricing } : rawProduct;
 
     sendResponse(res, {
       statusCode: 200,

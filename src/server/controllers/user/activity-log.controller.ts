@@ -9,9 +9,14 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import {
+  getActorId,
+  getActorName,
+  getActorRole,
+} from "@/server/utils/request.utils";
 
 type LogActivityInput = CreateActivityLogDTO & {
-  req?: Pick<Request, "ip" | "headers">;
+  req?: Pick<Request, "ip" | "headers" | "user">;
 };
 
 export const createActivityLog = asyncHandler(async (req, res) => {
@@ -42,9 +47,9 @@ export const logActivity = async (input: LogActivityInput) => {
       errorMessage = null,
     } = input;
     await ActivityLogModel.create({
-      actor,
-      actorName,
-      actorRole,
+      actor: actor ?? (req ? getActorId(req) : null),
+      actorName: actorName ?? (req ? getActorName(req) : null),
+      actorRole: actorRole ?? (req ? getActorRole(req) : null),
       action,
       resource,
       resourceId,

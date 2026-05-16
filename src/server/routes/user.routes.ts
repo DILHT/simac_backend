@@ -3,7 +3,11 @@ import { Router } from "express";
 import {
   activityLogQuerySchema,
   createActivityLogSchema,
+  createPermissionSchema,
+  createRoleSchema,
   createUserSchema,
+  updatePermissionSchema,
+  updateRoleSchema,
   updateUserSchema,
 } from "../validations/user";
 import {
@@ -22,6 +26,20 @@ import {
 import { validateRequest } from "../middleware/validate-request";
 import { asyncHandler } from "../utils/asyncHandler";
 import { idSchema } from "../validations/common/id.validation";
+import {
+  createPermission,
+  deletePermission,
+  getPermissionById,
+  getPermissions,
+  updatePermission,
+} from "../controllers/user/permission.controller";
+import {
+  createRole,
+  deleteRole,
+  getRoleById,
+  getRoles,
+  updateRole,
+} from "../controllers/user/role.controller";
 
 const userRouter = Router();
 
@@ -68,6 +86,52 @@ userRouter.delete(
   "/users/:id",
   validateRequest(idSchema),
   asyncHandler(deleteUser),
+);
+
+// Permissions
+userRouter.get("/permissions", asyncHandler(getPermissions));
+userRouter.get(
+  "/permissions/:id",
+  validateRequest(idSchema),
+  asyncHandler(getPermissionById),
+);
+userRouter.post(
+  "/permissions",
+  validateRequest(createPermissionSchema),
+  asyncHandler(createPermission),
+);
+userRouter.put(
+  "/permissions/:id",
+  validateRequest(updatePermissionSchema),
+  asyncHandler(updatePermission),
+);
+userRouter.delete(
+  "/permissions/:id",
+  validateRequest(idSchema),
+  asyncHandler(deletePermission),
+);
+
+// Roles
+userRouter.get("/roles", asyncHandler(getRoles));
+userRouter.get(
+  "/roles/:id",
+  validateRequest(idSchema),
+  asyncHandler(getRoleById),
+);
+userRouter.post(
+  "/roles",
+  validateRequest(createRoleSchema),
+  asyncHandler(createRole),
+);
+userRouter.put(
+  "/roles/:id",
+  validateRequest(updateRoleSchema),
+  asyncHandler(updateRole),
+);
+userRouter.delete(
+  "/roles/:id",
+  validateRequest(idSchema),
+  asyncHandler(deleteRole),
 );
 
 export default userRouter;

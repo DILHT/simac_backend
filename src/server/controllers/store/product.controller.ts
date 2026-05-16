@@ -13,6 +13,7 @@ import {
   syncInventoryRecord,
 } from "@/server/utils/store.utils";
 import slugify from "slugify";
+import { getActorId } from "@/server/utils/request.utils";
 
 export const createProduct = asyncHandler(
   async (req: Request, res: Response) => {
@@ -21,6 +22,7 @@ export const createProduct = asyncHandler(
     const product = await ProductModel.create({
       ...req.body,
       slug,
+      createdBy: getActorId(req),
       images: normalizeProductImages(req.body.images),
     });
 

@@ -10,6 +10,7 @@ import type {
   UpdateCategoryDTO,
 } from "@/server/validations/store";
 import slugify from "slugify";
+import { getActorId } from "@/server/utils/request.utils";
 
 export const createCategory = asyncHandler(
   async (req: Request, res: Response) => {
@@ -19,7 +20,7 @@ export const createCategory = asyncHandler(
     const category = await CategoryModel.create({
       ...body,
       slug,
-      createdBy: "6a0482450d40ec4c10812170", // TODO: replace with actual user ID from auth middleware
+      createdBy: getActorId(req),
     });
 
     await logActivity({

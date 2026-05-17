@@ -60,3 +60,33 @@ export interface IVolunteer {
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface IPayChanguCheckoutResponse {
+  status?: string;
+  message?: string;
+  data?: {
+    checkout_url?: string;
+    tx_ref?: string;
+    event?: string;
+    data?: {
+      tx_ref?: string;
+      currency?: string;
+      amount?: number;
+      mode?: string;
+      status?: string;
+    };
+  };
+}
+
+export interface IPayChanguVerificationResponse {
+  status?: string;
+  message?: string;
+  data?: {
+    event_type?: string;
+    tx_ref?: string;
+    status?: string;
+    reference?: string;
+    currency?: string;
+    amount?: number;
+  };
+}

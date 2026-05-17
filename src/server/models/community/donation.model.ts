@@ -59,17 +59,46 @@ const DonationSchema = new Schema(
       },
       required: [true, "Payment provider is required"],
     },
+    paymentGateway: {
+      type: String,
+      trim: true,
+      default: "paychangu",
+    },
 
-    transactionRef: {
+    txRef: {
+      type: String,
+      trim: true,
+      default: null,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
+
+    checkoutUrl: {
       type: String,
       trim: true,
       default: null,
     },
 
+    paychanguReference: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
     purpose: {
       type: String,
       trim: true,
       default: "general",
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: null,
     },
 
     status: {
@@ -80,12 +109,6 @@ const DonationSchema = new Schema(
       },
       default: "pending",
       index: true,
-    },
-
-    notes: {
-      type: String,
-      trim: true,
-      default: null,
     },
 
     processedBy: {

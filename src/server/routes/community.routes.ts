@@ -9,8 +9,11 @@ import {
 import { validateRequest } from "../middleware/validate-request";
 import {
   createAffiliateSchema,
+  createDonationSchema,
   createVolunteerSchema,
+  txRefSchema,
   updateAffiliateSchema,
+  updateDonationSchema,
   updateVolunteerSchema,
 } from "../validations/community";
 import { idSchema } from "../validations/common/id.validation";
@@ -20,8 +23,48 @@ import {
   getVolunteers,
   updateVolunteer,
 } from "../controllers/community/volunteer.controller";
+import {
+  createDonation,
+  getDonationById,
+  getDonations,
+  handlePayChanguCallback,
+  paychanguWebhook,
+  updateDonation,
+  verifyDonationPayment,
+} from "../controllers/community/donation.controller";
 
 const communityRouter = Router();
+
+// Donations
+communityRouter.get("/donations", asyncHandler(getDonations));
+communityRouter.get(
+  "/donations/verify/:txRef",
+  validateRequest(txRefSchema),
+  asyncHandler(verifyDonationPayment),
+);
+communityRouter.get(
+  "/donations/:id",
+  validateRequest(idSchema),
+  asyncHandler(getDonationById),
+);
+communityRouter.post(
+  "/donations",
+  validateRequest(createDonationSchema),
+  asyncHandler(createDonation),
+);
+communityRouter.put(
+  "/donations/:id",
+  validateRequest(updateDonationSchema),
+  asyncHandler(updateDonation),
+);
+communityRouter.all(
+  "/donations/paychangu/callback",
+  asyncHandler(handlePayChanguCallback),
+);
+communityRouter.post(
+  "/donations/paychangu/webhook",
+  asyncHandler(paychanguWebhook),
+);
 
 // Affiliates
 communityRouter.get("/affiliates", asyncHandler(getAffiliates));

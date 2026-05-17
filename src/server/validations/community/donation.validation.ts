@@ -4,11 +4,7 @@ export const createDonationSchema = z.object({
   body: z
     .object({
       fullName: z.string().trim().min(1, "Full name is required"),
-      email: z
-        .string()
-        .trim()
-        .min(1, "Email is required")
-        .email("Valid email is required"),
+      email: z.email("Valid email is required"),
       phone: z.string().trim().min(1, "Phone number is required"),
       currency: z.string().trim().min(1, "Currency is required"),
       amount: z.number().nonnegative("Donation amount cannot be negative"),
@@ -45,6 +41,12 @@ export const updateDonationSchema = z.object({
   }),
   params: z.object({
     id: z.string().trim().min(1, "Donation id is required"),
+  }),
+});
+
+export const txRefSchema = z.object({
+  params: z.object({
+    txRef: z.string().trim().min(1, "Transaction reference is required"),
   }),
 });
 

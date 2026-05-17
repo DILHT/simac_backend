@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type { Request, Response } from "express";
+import { Types } from "mongoose";
 import { DonationModel } from "@/server/models/community/donation.model";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
@@ -120,6 +121,10 @@ async function reconcileDonationByTxRef(
 
   if (!donation) {
     throw new ApiError(404, "Donation not found");
+  }
+
+  if (donation.status === "confirmed") {
+    return donation;
   }
 
   const verification = await verifyPayChanguTransaction(txRef);
@@ -291,6 +296,11 @@ export const updateDonation = asyncHandler(
       throw new ApiError(404, "Donation not found");
     }
 
+    const terminalStatuses = ["confirmed", "refunded"];
+    if (terminalStatuses.includes(donation.status) && body.status && body.status !== donation.status) {
+      throw new ApiError(400, `Cannot change status of a ${donation.status} donation`);
+    }
+
     if (body.status !== undefined) {
       donation.status = body.status;
       if (body.status === "confirmed" && !donation.verifiedAt) {
@@ -300,6 +310,10 @@ export const updateDonation = asyncHandler(
 
     if (body.notes !== undefined) {
       donation.notes = body.notes;
+    }
+
+    if (req.user?.id) {
+      donation.processedBy = new Types.ObjectId(req.user.id);
     }
 
     await donation.save();
@@ -364,8 +378,9 @@ export const paychanguWebhook = asyncHandler(
       throw new ApiError(401, "Webhook signature is required");
     }
 
-    const payload =
-      typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
+    const payload = req.rawBody
+      ? req.rawBody.toString("utf8")
+      : JSON.stringify(req.body ?? {});
     const computedSignature = getWebhookSignature(payload);
 
     const isValid =

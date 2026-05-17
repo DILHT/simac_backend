@@ -7,5 +7,6 @@ declare module "express-serve-static-core" {
       name?: string;
       role?: string;
     };
+    rawBody?: Buffer;
   }
 }

@@ -4,6 +4,7 @@ import { env } from "@/config/env";
 import mongoose from "mongoose";
 import userRouter from "./user.routes";
 import storeRouter from "./store.routes";
+import communityRouter from "./community.routes";
 
 const router: Router = Router();
 
@@ -26,5 +27,6 @@ router.get("/health", (_req, res) => {
 //app.use("/api/auth", authRoutes);
 router.use("/user-management", userRouter);
 router.use("/store", storeRouter);
+router.use("/community", communityRouter);
 
 export default router;

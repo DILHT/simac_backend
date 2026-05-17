@@ -4,17 +4,21 @@ import { z } from "zod";
 dotenv.config();
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "production", "test"])
+    .default("development"),
   PORT: z.coerce.number().default(5000),
 
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
 
   JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be 32+ chars"),
-  JWT_REFRESH_SECRET: z.string().min(32, "JWT_REFRESH_SECRET must be 32+ chars"),
+  JWT_REFRESH_SECRET: z
+    .string()
+    .min(32, "JWT_REFRESH_SECRET must be 32+ chars"),
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
 
-  FRONTEND_URL: z.string().url(),
+  FRONTEND_URL: z.url(),
   COOKIE_DOMAIN: z.string().default("localhost"),
 
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -24,6 +28,11 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
+
+  PAYCHANGU_SECRET_KEY: z.string().optional(),
+  PAYCHANGU_WEBHOOK_SECRET: z
+    .string()
+    .min(1, "PAYCHANGU_WEBHOOK_SECRET is required"),
 });
 
 const parsed = envSchema.safeParse(process.env);

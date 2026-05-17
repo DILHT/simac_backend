@@ -1,4 +1,11 @@
+import "http";
 import "express-serve-static-core";
+
+declare module "http" {
+  interface IncomingMessage {
+    rawBody?: Buffer;
+  }
+}
 
 declare module "express-serve-static-core" {
   interface Request {
@@ -7,6 +14,5 @@ declare module "express-serve-static-core" {
       name?: string;
       role?: string;
     };
-    rawBody?: Buffer;
   }
 }

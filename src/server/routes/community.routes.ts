@@ -9,9 +9,17 @@ import {
 import { validateRequest } from "../middleware/validate-request";
 import {
   createAffiliateSchema,
+  createVolunteerSchema,
   updateAffiliateSchema,
+  updateVolunteerSchema,
 } from "../validations/community";
 import { idSchema } from "../validations/common/id.validation";
+import {
+  createVolunteer,
+  getVolunteerById,
+  getVolunteers,
+  updateVolunteer,
+} from "../controllers/community/volunteer.controller";
 
 const communityRouter = Router();
 
@@ -31,6 +39,24 @@ communityRouter.put(
   "/affiliates/:id",
   validateRequest(updateAffiliateSchema),
   asyncHandler(updateAffiliate),
+);
+
+// Volunteers
+communityRouter.get("/volunteers", asyncHandler(getVolunteers));
+communityRouter.get(
+  "/volunteers/:id",
+  validateRequest(idSchema),
+  asyncHandler(getVolunteerById),
+);
+communityRouter.post(
+  "/volunteers",
+  validateRequest(createVolunteerSchema),
+  asyncHandler(createVolunteer),
+);
+communityRouter.put(
+  "/volunteers/:id",
+  validateRequest(updateVolunteerSchema),
+  asyncHandler(updateVolunteer),
 );
 
 export default communityRouter;

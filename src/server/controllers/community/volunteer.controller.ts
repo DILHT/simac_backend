@@ -14,6 +14,15 @@ export const createVolunteer = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateVolunteerDTO;
 
+    const existing = await VolunteerModel.findOne({
+      email: body.email,
+      status: { $in: ["pending", "under_review", "approved", "active"] },
+    });
+
+    if (existing) {
+      throw new ApiError(409, "An active volunteer application already exists for this email");
+    }
+
     const volunteer = await VolunteerModel.create(body);
 
     await logActivity({
@@ -78,7 +87,7 @@ export const updateVolunteer = asyncHandler(
     const volunteer = await VolunteerModel.findByIdAndUpdate(
       req.params.id,
       body,
-      { new: true },
+      { new: true, runValidators: true },
     );
 
     if (!volunteer) {

@@ -82,7 +82,7 @@ export const updateAffiliate = asyncHandler(
     const affiliate = await AffiliateModel.findByIdAndUpdate(
       req.params.id,
       body,
-      { new: true },
+      { new: true, runValidators: true },
     );
 
     if (!affiliate) {

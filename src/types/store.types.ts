@@ -35,8 +35,29 @@ export interface IProduct {
   lowStockThreshold: number;
   trackStock: boolean;
   isFeatured: boolean;
+  avgRating: number;
+  totalReviews: number;
   status: ProductStatus;
   createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IReviewUser {
+  _id: string;
+  firstName: string;
+  lastName: string;
+  avatar?: string | null;
+}
+
+export interface IReview {
+  _id: string;
+  product: string;
+  user: IReviewUser | string;
+  rating: number;
+  comment: string;
+  isVerifiedPurchase: boolean;
+  isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -13,12 +13,15 @@ import {
   createOrderSchema,
   createProductSchema,
   createPromotionSchema,
+  createReviewSchema,
+  reviewParamsSchema,
   setPromotionStatusSchema,
   updateCategorySchema,
   updateInventorySchema,
   updateOrderSchema,
   updateProductSchema,
   updatePromotionSchema,
+  updateReviewSchema,
 } from "../validations/store";
 import { idSchema } from "../validations/common/id.validation";
 import {
@@ -28,6 +31,13 @@ import {
   getProducts,
   updateProduct,
 } from "../controllers/store/product.controller";
+import {
+  createReview,
+  deleteReview,
+  getProductReviews,
+  removeReview,
+  updateReview,
+} from "../controllers/store/review.controller";
 import {
   createPromotion,
   deletePromotion,
@@ -94,6 +104,33 @@ storeRouter.delete(
   "/products/:id",
   validateRequest(idSchema),
   asyncHandler(deleteProduct),
+);
+
+// Product reviews
+storeRouter.get(
+  "/products/:id/reviews",
+  validateRequest(idSchema),
+  asyncHandler(getProductReviews),
+);
+storeRouter.post(
+  "/products/:id/reviews",
+  validateRequest(createReviewSchema),
+  asyncHandler(createReview),
+);
+storeRouter.put(
+  "/products/:id/reviews/:reviewId",
+  validateRequest(updateReviewSchema),
+  asyncHandler(updateReview),
+);
+storeRouter.delete(
+  "/products/:id/reviews/:reviewId",
+  validateRequest(reviewParamsSchema),
+  asyncHandler(deleteReview),
+);
+storeRouter.patch(
+  "/products/:id/reviews/:reviewId/status",
+  validateRequest(reviewParamsSchema),
+  asyncHandler(removeReview),
 );
 
 // Promotions

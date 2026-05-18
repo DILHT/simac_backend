@@ -20,7 +20,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "lint": "eslint src",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "seed": "tsx src/database/seed/seed.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

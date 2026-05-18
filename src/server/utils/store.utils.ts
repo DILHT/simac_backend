@@ -3,6 +3,7 @@ import {
   OrderModel,
   ProductModel,
   PromotionModel,
+  ReviewModel,
 } from "@/server/models/store";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -39,6 +40,21 @@ export async function syncInventoryRecord(
       setDefaultsOnInsert: true,
     },
   );
+}
+
+export async function syncProductRatingStats(productId: string) {
+  const [result] = await ReviewModel.aggregate<{
+    avgRating: number;
+    totalReviews: number;
+  }>([
+    { $match: { product: new mongoose.Types.ObjectId(productId), isActive: true } },
+    { $group: { _id: null, avgRating: { $avg: "$rating" }, totalReviews: { $sum: 1 } } },
+  ]);
+
+  await ProductModel.findByIdAndUpdate(productId, {
+    avgRating: result ? Math.round(result.avgRating * 10) / 10 : 0,
+    totalReviews: result?.totalReviews ?? 0,
+  });
 }
 
 export async function syncProductStockQty(

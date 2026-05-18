@@ -297,8 +297,15 @@ export const updateDonation = asyncHandler(
     }
 
     const terminalStatuses = ["confirmed", "refunded"];
-    if (terminalStatuses.includes(donation.status) && body.status && body.status !== donation.status) {
-      throw new ApiError(400, `Cannot change status of a ${donation.status} donation`);
+    if (
+      terminalStatuses.includes(donation.status) &&
+      body.status &&
+      body.status !== donation.status
+    ) {
+      throw new ApiError(
+        400,
+        `Cannot change status of a ${donation.status} donation`,
+      );
     }
 
     if (body.status !== undefined) {

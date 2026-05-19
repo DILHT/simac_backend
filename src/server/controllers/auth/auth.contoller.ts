@@ -12,11 +12,13 @@ import {
   signAccessToken,
   signRefreshToken,
   hashToken,
+  verifyRefreshToken,
 } from "@/server/utils/jwt";
 import {
   setAuthCookies,
   clearAuthCookies,
   COOKIE_NAMES,
+  
 } from "@/server/utils/cookies";
 import type {
   RegisterDTO,
@@ -183,6 +185,132 @@ export const logout = asyncHandler(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: 200,
     message: "Logged out successfully",
+    data: null,
+  });
+});
+
+// ─── Get current user ────────────────────────────────────────────
+/**
+ * GET /api/v1/auth/me
+ * Returns fresh user data from DB (not just token payload).
+ * Used by frontend on page load to determine "am I logged in, who am I?"
+ */
+export const getMe = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) {
+    throw new ApiError(401, "Authentication required");
+  }
+
+  const user = await UserModel.findById(req.user.id);
+  if (!user) {
+    // Token valid but user deleted from DB — treat as logged out
+    clearAuthCookies(res);
+    throw new ApiError(401, "Session no longer valid");
+  }
+
+  if (user.status === "suspended") {
+    clearAuthCookies(res);
+    throw new ApiError(403, "Account suspended");
+  }
+
+  return sendResponse(res, {
+    statusCode: 200,
+    message: "Current user fetched",
+    data: { user: user.toSafeObject() },
+  });
+});
+
+// ─── Refresh ─────────────────────────────────────────────────────
+/**
+ * POST /api/v1/auth/refresh
+ *
+ * Reads refresh cookie, verifies it cryptographically AND against DB.
+ * Issues a fresh access token + rotates the refresh token (security best practice).
+ *
+ * If the refresh token isn't in the user's refreshTokens[] array, we treat
+ * it as a breach: clear cookies and refuse. Either the user logged out, or
+ * someone replayed an old token.
+ */
+export const refresh = asyncHandler(async (req: Request, res: Response) => {
+  const refreshToken = req.cookies?.[COOKIE_NAMES.REFRESH];
+
+  if (!refreshToken || typeof refreshToken !== "string") {
+    throw new ApiError(401, "No refresh token");
+  }
+
+  // Cryptographic verify
+  const payload = verifyRefreshToken(refreshToken);
+  if (!payload) {
+    clearAuthCookies(res);
+    throw new ApiError(401, "Invalid or expired refresh token");
+  }
+
+  // DB verify (the token must still be in user.refreshTokens[])
+  const oldTokenHash = hashToken(refreshToken);
+  const user = await UserModel.findById(payload.sub).select("+refreshTokens");
+
+  if (!user) {
+    clearAuthCookies(res);
+    throw new ApiError(401, "User not found");
+  }
+
+  const matchingToken = user.refreshTokens?.find(
+    (t) => t.tokenHash === oldTokenHash,
+  );
+
+  if (!matchingToken) {
+    // Token cryptographically valid but not in DB → revoked or replayed.
+    // SECURITY: clear ALL refresh tokens for this user (possible breach).
+    await UserModel.updateOne(
+      { _id: user._id },
+      { $set: { refreshTokens: [] } },
+    );
+    clearAuthCookies(res);
+    throw new ApiError(401, "Refresh token revoked. Please log in again.");
+  }
+
+  // Check expiry from DB (defense in depth — JWT exp should match but DB wins)
+  if (matchingToken.expiresAt < new Date()) {
+    await UserModel.updateOne(
+      { _id: user._id },
+      { $pull: { refreshTokens: { tokenHash: oldTokenHash } } },
+    );
+    clearAuthCookies(res);
+    throw new ApiError(401, "Refresh token expired");
+  }
+
+  if (user.status === "suspended") {
+    clearAuthCookies(res);
+    throw new ApiError(403, "Account suspended");
+  }
+
+  // ─── Rotation ───
+  // Issue new access + new refresh
+  const newAccess = signAccessToken(user._id.toString(), user.role);
+  const newRefresh = signRefreshToken(user._id.toString());
+  const newRefreshHash = hashToken(newRefresh.token);
+
+  // Atomic: remove old refresh, add new refresh
+  await UserModel.updateOne(
+    { _id: user._id },
+    {
+      $pull: { refreshTokens: { tokenHash: oldTokenHash } },
+      $push: {
+        refreshTokens: {
+          tokenHash: newRefreshHash,
+          device: req.get("user-agent") ?? null,
+          ip: req.ip ?? null,
+          createdAt: new Date(),
+          expiresAt: newRefresh.expiresAt,
+        },
+      },
+    },
+  );
+
+  setAuthCookies(res, newAccess, newRefresh.token);
+
+  return sendResponse(res, {
+    statusCode: 200,
+    message: "Token refreshed",
     data: null,
   });
 });

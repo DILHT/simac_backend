@@ -8,12 +8,19 @@ import {
   register,
   login,
   logout,
+  getMe,
 } from "@/server/controllers/auth/auth.contoller";
+import { requireAuth } from "../middleware/auth.middleware";
 
 const authRouter = Router();
 
+//public
 authRouter.post("/register", validateRequest(registerSchema), register);
 authRouter.post("/login", validateRequest(loginSchema), login);
-authRouter.post("/logout", logout); // no body validation needed
+
+//Autheticated
+authRouter.post("/logout", requireAuth, logout);
+authRouter.get("/me", requireAuth, getMe);
+
 
 export default authRouter;

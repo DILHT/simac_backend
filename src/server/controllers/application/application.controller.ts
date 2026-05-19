@@ -98,7 +98,9 @@ async function updateApplicationState(
 
   application.status = nextStatus;
   application.reviewNotes =
-    normalizeOptionalString(reviewNotes) ?? application.reviewNotes;
+    reviewNotes === null
+      ? null
+      : (normalizeOptionalString(reviewNotes) ?? application.reviewNotes);
   application.reviewedBy = new Types.ObjectId(getActorId(req));
   application.reviewedAt = new Date();
 
@@ -272,22 +274,31 @@ export const approveApplication = asyncHandler(
       throw new ApiError(409, "Application has already been finalized");
     }
 
-    let createdUser = null;
-
-    if (body.createStudentAccount) {
-      createdUser = await createStudentAccount(application._id.toString());
-
-      application.studentUserId = createdUser._id;
-      application.accountCreatedAt = new Date();
-    }
-
     application.status = "approved";
     application.reviewNotes =
-      normalizeOptionalString(body.reviewNotes) ?? application.reviewNotes;
+      body.reviewNotes === null
+        ? null
+        : (normalizeOptionalString(body.reviewNotes) ??
+          application.reviewNotes);
     application.reviewedBy = new Types.ObjectId(getActorId(req));
     application.reviewedAt = new Date();
 
     await application.save();
+
+    let createdUser = null;
+
+    if (body.createStudentAccount) {
+      createdUser = await createStudentAccount({
+        firstName: application.firstName,
+        lastName: application.lastName,
+        email: application.email,
+        phone: application.phone as string,
+      });
+
+      application.studentUserId = createdUser._id;
+      application.accountCreatedAt = new Date();
+      await application.save();
+    }
 
     await logActivity({
       action: "APPROVE_APPLICATION",

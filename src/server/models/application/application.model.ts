@@ -125,7 +125,7 @@ const ApplicationSchema = new Schema(
     primaryInterest: {
       type: [String],
       enum: {
-        values: ["perf", "teach", "exhibit"],
+        values: ["performing", "teaching", "exhibiting"],
         message: "Invalid primary interest",
       },
       default: [],
@@ -158,8 +158,6 @@ const ApplicationSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "User",
       default: null,
-      unique: true,
-      sparse: true,
     },
 
     accountCreatedAt: {
@@ -172,6 +170,7 @@ const ApplicationSchema = new Schema(
 
 ApplicationSchema.index({ programType: 1, status: 1, createdAt: -1 });
 ApplicationSchema.index({ email: 1, programType: 1 });
+ApplicationSchema.index({ studentUserId: 1 }, { unique: true, sparse: true });
 ApplicationSchema.index({
   firstName: "text",
   lastName: "text",

@@ -5,12 +5,12 @@ export const createArtsCultureApplicationSchema = z.object({
   body: z
     .object({
       ...basePersonSchema,
-      city: z.string().trim().min(2, "City is required"),
+
       coursePreference: z.enum(["dance", "visual_arts", "textile"], {
         error: "Select a course preference",
       }),
       primaryInterest: z
-        .array(z.enum(["perf", "teach", "exhibit"]))
+        .array(z.enum(["performing", "teaching", "exhibiting"]))
         .min(1, "Select at least one interest"),
       experience: z
         .string()

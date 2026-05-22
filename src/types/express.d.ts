@@ -1,20 +1,23 @@
 import type { Types } from "mongoose";
 
 /**
- * Augment Express's Request to include req.user after requireAuth middleware.
+ * Augment Express.User (not Express.Request.user).
  *
- * Why a minimal shape (not the full User document)?
- *   - Token only carries id + role; that's all middleware can guarantee
- *   - Forces controllers that need more to query DB explicitly
+ * Why: @types/passport already declares `user?: User` on Express.Request,
+ * where User = Express.User (an empty interface, intentionally left as an
+ * extension point). If we redeclare `user?:` on Request with a literal shape,
+ * declaration merging silently keeps passport's typing and drops ours.
+ *
+ * By augmenting Express.User directly, passport's `req.user` reference
+ * inherits our fields everywhere.
  */
+
 declare global {
   namespace Express {
-    interface Request {
-      user?: {
-        id: string;
-        _id: Types.ObjectId;
-        role: string;
-      };
+    interface User {
+      id: string;
+      _id: Types.ObjectId;
+      role: string;
     }
   }
 }

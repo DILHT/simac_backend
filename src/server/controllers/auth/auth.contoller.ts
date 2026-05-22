@@ -3,6 +3,7 @@ import { UserModel } from "@/server/models/user";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
+import crypto from "node:crypto";
 import {
   hashPassword,
   verifyPassword,
@@ -23,11 +24,23 @@ import {
 import type {
   RegisterDTO,
   LoginDTO,
+  ResendOtpDTO,
+  VerifyOtpDTO,
+  ForgotPasswordDTO,
+  ResetPasswordDTO,
+  InviteUserDTO,
+  SetPasswordDTO,
 } from "@/server/validations/auth";
+import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_SECONDS, otpExpiryDate } from "@/server/utils/otp";
+import { frontendUrl,inviteUserTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
+import { sendEmail } from "@/config/email";
+import { env } from "@/config/env";
 
 // ─── Tunables ─────────────────────────────────────────────────────
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
+const RESET_TOKEN_EXPIRY_MINUTES = 30;
+const INVITE_TOKEN_EXPIRY_DAYS = 7;
 
 // ─── Register ─────────────────────────────────────────────────────
 /**
@@ -52,6 +65,8 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   }
 
   const passwordHash = await hashPassword(body.password);
+  const otp = generateOtp();
+  const otpHash = await hashOtp(otp);
 
   const user = await UserModel.create({
     firstName: body.firstName,
@@ -64,13 +79,185 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     isActive: false,
     emailVerified: false,
     authProvider: "local",
+    otpHash,
+    otpAttempts: 0,
+    otpLastSentAt: new Date(),
   });
+
+  // Fire-and-forget email (don't block the response on email latency)
+  const template = otpVerificationTemplate(otp, user.firstName);
+  sendEmail({
+    to: user.email,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+  }).catch((err) => console.error("Failed to send OTP email:", err));
 
   return sendResponse(res, {
     statusCode: 201,
     message: "Account created. Please verify your email to log in.",
-    data: { user: user.toSafeObject() },
+    data: { user: user.toSafeObject(),  email: user.email },
   });
+});
+
+// ─── Verify OTP ──────────────────────────────────────────────────
+export const verifyOtpHandler = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { email, otp } = req.body as VerifyOtpDTO;
+
+    const user = await UserModel.findOne({ email }).select(
+      "+otpHash +otpExpiresAt +otpAttempts +refreshTokens",
+    );
+
+    if (!user) {
+      throw new ApiError(400, "Invalid verification request");
+    }
+
+    if (user.emailVerified) {
+      throw new ApiError(400, "Email is already verified. Please log in.");
+    }
+
+    if (!user.otpHash || !user.otpExpiresAt) {
+      throw new ApiError(400, "No active verification code. Request a new one.");
+    }
+
+    if (user.otpExpiresAt < new Date()) {
+      // Clear expired OTP
+      await UserModel.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            otpHash: null,
+            otpExpiresAt: null,
+            otpAttempts: 0,
+          },
+        },
+      );
+      throw new ApiError(400, "Code expired. Request a new one.");
+    }
+
+    if ((user.otpAttempts ?? 0) >= OTP_MAX_ATTEMPTS) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            otpHash: null,
+            otpExpiresAt: null,
+            otpAttempts: 0,
+          },
+        },
+      );
+      throw new ApiError(429, "Too many failed attempts. Request a new code.");
+    }
+
+    const ok = await verifyOtpHash(otp, user.otpHash);
+
+    if (!ok) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        { $inc: { otpAttempts: 1 } },
+      );
+      throw new ApiError(400, "Invalid verification code");
+    }
+
+    // Success — activate user, clear OTP, auto-login
+    const accessToken = signAccessToken(user._id.toString(), user.role);
+    const refreshData = signRefreshToken(user._id.toString());
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          emailVerified: true,
+          status: "active",
+          isActive: true,
+          otpHash: null,
+          otpExpiresAt: null,
+          otpAttempts: 0,
+          otpLastSentAt: null,
+          lastLoginAt: new Date(),
+          lastLoginIp: req.ip ?? null,
+        },
+        $push: {
+          refreshTokens: {
+            tokenHash: hashToken(refreshData.token),
+            device: req.get("user-agent") ?? null,
+            ip: req.ip ?? null,
+            createdAt: new Date(),
+            expiresAt: refreshData.expiresAt,
+          },
+        },
+      },
+    );
+
+    setAuthCookies(res, accessToken, refreshData.token);
+
+    // Re-fetch for clean response (or just construct safe object manually)
+    const fresh = await UserModel.findById(user._id);
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Email verified. You are now logged in.",
+      data: { user: fresh?.toSafeObject() },
+    });
+  },
+);
+
+// ─── Resend OTP ──────────────────────────────────────────────────
+export const resendOtp = asyncHandler(async (req: Request, res: Response) => {
+  const { email } = req.body as ResendOtpDTO;
+
+  const user = await UserModel.findOne({ email }).select(
+    "+otpLastSentAt",
+  );
+
+  // Don't reveal whether the email exists (anti-enumeration)
+  const GENERIC_OK = {
+    statusCode: 200,
+    message: "If an account exists for this email, a new code has been sent.",
+    data: null,
+  };
+
+  if (!user || user.emailVerified) {
+    return sendResponse(res, GENERIC_OK);
+  }
+
+  // Cooldown check
+  if (user.otpLastSentAt) {
+    const secondsSince =
+      (Date.now() - user.otpLastSentAt.getTime()) / 1000;
+    if (secondsSince < OTP_RESEND_COOLDOWN_SECONDS) {
+      const wait = Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - secondsSince);
+      throw new ApiError(
+        429,
+        `Please wait ${wait} seconds before requesting another code.`,
+      );
+    }
+  }
+
+  const otp = generateOtp();
+  const otpHash = await hashOtp(otp);
+
+  await UserModel.updateOne(
+    { _id: user._id },
+    {
+      $set: {
+        otpHash,
+        otpExpiresAt: otpExpiryDate(),
+        otpAttempts: 0,
+        otpLastSentAt: new Date(),
+      },
+    },
+  );
+
+  const template = otpVerificationTemplate(otp, user.firstName);
+  sendEmail({
+    to: user.email,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+  }).catch((err) => console.error("Failed to send OTP email:", err));
+
+  return sendResponse(res, GENERIC_OK);
 });
 
 // ─── Login ────────────────────────────────────────────────────────
@@ -109,9 +296,10 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   if (user.status === "suspended") {
     throw new ApiError(403, "Account suspended. Contact support.");
   }
-  // if (!user.emailVerified) {
-  //   throw new ApiError(403, "Please verify your email before logging in.");
-  // }
+  if (!user.emailVerified) {
+    throw new ApiError(403,
+    "Email not verified. Please check your inbox for the verification code.",);
+  }
 
   const passwordOk = await verifyPassword(body.password, user.password);
 
@@ -314,3 +502,339 @@ export const refresh = asyncHandler(async (req: Request, res: Response) => {
     data: null,
   });
 });
+
+// function verifyOtpHash(otp: VerifyOtpDTO, otpHash: string) {
+//   throw new Error("Function not implemented.");
+// }
+
+// ─── Forgot Password ─────────────────────────────────────────────
+export const forgotPassword = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { email } = req.body as ForgotPasswordDTO;
+
+    const user = await UserModel.findOne({ email });
+
+    // Generic response either way (anti-enumeration)
+    const GENERIC_OK = {
+      statusCode: 200,
+      message:
+        "If an account exists for this email, a reset link has been sent.",
+      data: null,
+    };
+
+    if (!user) return sendResponse(res, GENERIC_OK);
+
+    // Don't allow password reset for Google-only accounts
+    if (user.authProvider === "google" && !user.password) {
+      // Could send a different email explaining — for now, silent generic response
+      return sendResponse(res, GENERIC_OK);
+    }
+
+    // Generate raw token (sent in email), store only the hash
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          resetTokenHash: tokenHash,
+          resetTokenExpiresAt: new Date(
+            Date.now() + RESET_TOKEN_EXPIRY_MINUTES * 60 * 1000,
+          ),
+        },
+      },
+    );
+
+    const resetUrl = frontendUrl(`/change-password?token=${rawToken}`);
+    const template = passwordResetTemplate(resetUrl, user.firstName);
+    sendEmail({
+      to: user.email,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+    }).catch((err) => console.error("Failed to send reset email:", err));
+
+    return sendResponse(res, GENERIC_OK);
+  },
+);
+
+// ─── Reset Password ──────────────────────────────────────────────
+export const resetPassword = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { token, newPassword } = req.body as ResetPasswordDTO;
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.ok) {
+      throw new ApiError(400, strength.reason ?? "Weak password");
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    const user = await UserModel.findOne({
+      resetTokenHash: tokenHash,
+    }).select("+resetTokenHash +resetTokenExpiresAt");
+
+    if (!user || !user.resetTokenExpiresAt) {
+      throw new ApiError(400, "Invalid or expired reset token");
+    }
+
+    if (user.resetTokenExpiresAt < new Date()) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        { $set: { resetTokenHash: null, resetTokenExpiresAt: null } },
+      );
+      throw new ApiError(400, "Reset token expired");
+    }
+
+    const newHash = await hashPassword(newPassword);
+
+    // SECURITY: clear all refresh tokens — force re-login everywhere
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          password: newHash,
+          passwordChangedAt: new Date(),
+          resetTokenHash: null,
+          resetTokenExpiresAt: null,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          refreshTokens: [],
+        },
+      },
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Password updated. Please log in with your new password.",
+      data: null,
+    });
+  },
+);
+
+
+// ─── Admin Invite User ───────────────────────────────────────────
+export const inviteUser = asyncHandler(
+  async (req: Request, res: Response) => {
+    const body = req.body as InviteUserDTO;
+
+    if (!req.user) {
+      throw new ApiError(401, "Authentication required");
+    }
+
+    const existing = await UserModel.findOne({ email: body.email });
+    if (existing) {
+      throw new ApiError(409, "An account with this email already exists");
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
+
+    // Inviter info for the email
+    const inviter = await UserModel.findById(req.user.id);
+    const inviterName = inviter
+      ? `${inviter.firstName} ${inviter.lastName}`
+      : "An admin";
+
+    const user = await UserModel.create({
+      firstName: body.firstName,
+      lastName: body.lastName,
+      email: body.email,
+      password: null, // they'll set it via the link
+      phone: body.phone ?? null,
+      role: body.role,
+      status: "pending",
+      isActive: false,
+      emailVerified: false,
+      authProvider: "local",
+      resetTokenHash: tokenHash, // reuse reset token fields for invite
+      resetTokenExpiresAt: new Date(
+        Date.now() + INVITE_TOKEN_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
+      ),
+    });
+
+    const inviteUrl = frontendUrl(`/set-password?token=${rawToken}`);
+    const template = inviteUserTemplate(
+      inviteUrl,
+      user.firstName,
+      user.role,
+      inviterName,
+    );
+    sendEmail({
+      to: user.email,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+    }).catch((err) => console.error("Failed to send invite:", err));
+
+    return sendResponse(res, {
+      statusCode: 201,
+      message: `Invite sent to ${user.email}`,
+      data: { user: user.toSafeObject() },
+    });
+  },
+);
+
+// ─── Set Password (from invite or application approval) ─────────
+export const setPassword = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { token, password } = req.body as SetPasswordDTO;
+
+    const strength = validatePasswordStrength(password);
+    if (!strength.ok) {
+      throw new ApiError(400, strength.reason ?? "Weak password");
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    const user = await UserModel.findOne({
+      resetTokenHash: tokenHash,
+    }).select("+resetTokenHash +resetTokenExpiresAt");
+
+    if (!user || !user.resetTokenExpiresAt) {
+      throw new ApiError(400, "Invalid or expired token");
+    }
+
+    if (user.resetTokenExpiresAt < new Date()) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        { $set: { resetTokenHash: null, resetTokenExpiresAt: null } },
+      );
+      throw new ApiError(400, "Token expired");
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          password: passwordHash,
+          passwordChangedAt: new Date(),
+          status: "active",
+          isActive: true,
+          emailVerified: true, // setting password via emailed link proves ownership
+          resetTokenHash: null,
+          resetTokenExpiresAt: null,
+        },
+      },
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Password set. You can now log in.",
+      data: null,
+    });
+  },
+);
+
+// ─── Google OAuth Callback ───────────────────────────────────────
+/**
+ * Called by Passport after Google authentication succeeds.
+ * Three cases:
+ *   a. User has googleId already → login
+ *   b. User has same email but no googleId → link accounts
+ *   c. No user → create new (customer, active, verified)
+ */
+export const googleCallback = asyncHandler(
+  async (req: Request, res: Response) => {
+    // Passport attaches the Google profile to req.user
+    // We rename it for clarity since we use req.user for our authed user elsewhere.
+    const profile = req.user as
+      | {
+          id: string;
+          emails?: Array<{ value: string; verified?: boolean }>;
+          name?: { givenName?: string; familyName?: string };
+          photos?: Array<{ value: string }>;
+        }
+      | undefined;
+
+    if (!profile?.id || !profile.emails?.[0]?.value) {
+      return res.redirect(
+        `${env.FRONTEND_URL}/sign-in?error=google_auth_failed`,
+      );
+    }
+
+    const googleId = profile.id;
+    const email = profile.emails[0].value.toLowerCase();
+    const firstName = profile.name?.givenName ?? "User";
+    const lastName = profile.name?.familyName ?? "";
+    const avatar = profile.photos?.[0]?.value ?? null;
+
+    // Find or create
+    let user = await UserModel.findOne({
+      $or: [{ googleId }, { email }],
+    }).select("+refreshTokens");
+
+    if (!user) {
+      // Case c: brand new user
+      user = await UserModel.create({
+        firstName,
+        lastName,
+        email,
+        password: null,
+        avatar,
+        role: "customer",
+        status: "active",
+        isActive: true,
+        emailVerified: true, // Google already verified the email
+        authProvider: "google",
+        googleId,
+      });
+    } else if (!user.googleId) {
+      // Case b: link Google to existing password account
+      await UserModel.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            googleId,
+            emailVerified: true, // Google verifies the email
+            avatar: user.avatar ?? avatar,
+          },
+        },
+      );
+      // Refresh user for token issuance
+      user = (await UserModel.findById(user._id).select("+refreshTokens"))!;
+    }
+    // Case a: user.googleId exists — proceed to issue tokens
+
+    if (user.status === "suspended") {
+      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
+    }
+
+    // Issue tokens (same as login)
+    const accessToken = signAccessToken(user._id.toString(), user.role);
+    const refreshData = signRefreshToken(user._id.toString());
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          lastLoginAt: new Date(),
+          lastLoginIp: req.ip ?? null,
+        },
+        $push: {
+          refreshTokens: {
+            tokenHash: hashToken(refreshData.token),
+            device: req.get("user-agent") ?? null,
+            ip: req.ip ?? null,
+            createdAt: new Date(),
+            expiresAt: refreshData.expiresAt,
+          },
+        },
+      },
+    );
+
+    setAuthCookies(res, accessToken, refreshData.token);
+
+    // Redirect to frontend
+    return res.redirect(`${env.FRONTEND_URL}/oauth-callback?status=success`);
+  },
+);

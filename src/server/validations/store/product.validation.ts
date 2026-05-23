@@ -8,12 +8,11 @@ const productImageSchema = z.object({
 
 export const createProductSchema = z.object({
   body: z.object({
-    name: z.string().trim().min(1, "Product name is required"),
-    slug: z.string().trim().min(1, "Product slug is required"),
+    name: z.string().trim().min(2, "Product name must be at least 2 characters").max(200, "Product name cannot exceed 200 characters"),
+    slug: z.string().trim().min(1).optional(),
     sku: z.string().trim().min(1, "Product SKU is required"),
-    description: z.string().trim().min(1, "Product description is required"),
+    description: z.string().trim().min(10, "Product description must be at least 10 characters").max(300, "Product description cannot exceed 300 characters"),
     price: z.number().nonnegative("Product price cannot be negative"),
-    compareAtPrice: z.number().nonnegative().optional().nullable(),
     costPrice: z.number().nonnegative().optional().nullable(),
     currency: z.string().trim().optional(),
     images: z.array(productImageSchema).optional(),
@@ -24,18 +23,15 @@ export const createProductSchema = z.object({
     trackStock: z.boolean().optional(),
     isFeatured: z.boolean().optional(),
     status: z.enum(["draft", "active", "archived"]).optional(),
-    promotion: z.string().trim().optional().nullable(),
   }),
 });
 
 export const updateProductSchema = z.object({
   body: z.object({
-    name: z.string().trim().min(1).optional(),
-    slug: z.string().trim().min(1).optional(),
+    name: z.string().trim().min(2).max(200).optional(),
     sku: z.string().trim().min(1).optional(),
-    description: z.string().trim().min(1).optional(),
+    description: z.string().trim().min(10).max(300).optional(),
     price: z.number().nonnegative().optional(),
-    compareAtPrice: z.number().nonnegative().optional().nullable(),
     costPrice: z.number().nonnegative().optional().nullable(),
     currency: z.string().trim().optional(),
     images: z.array(productImageSchema).optional(),
@@ -46,7 +42,6 @@ export const updateProductSchema = z.object({
     trackStock: z.boolean().optional(),
     isFeatured: z.boolean().optional(),
     status: z.enum(["draft", "active", "archived"]).optional(),
-    promotion: z.string().trim().optional().nullable(),
   }),
   params: z.object({
     id: z.string().trim().min(1, "Product id is required"),

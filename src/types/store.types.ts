@@ -4,7 +4,7 @@ import type {
   PaymentStatus,
   ProductStatus,
   PromotionType,
-} from "./store.enums";
+} from "./enums";
 
 export interface IProductImage {
   url: string;
@@ -19,8 +19,14 @@ export interface IProduct {
   sku: string;
   description: string;
   price: number;
-  compareAtPrice?: number | null;
   costPrice?: number | null;
+  salePrice?: number;
+  appliedPromotion?: {
+    title: string;
+    code: string;
+    type: string;
+    value: number;
+  } | null;
   currency: string;
   images: IProductImage[];
   categories: string[];
@@ -29,9 +35,29 @@ export interface IProduct {
   lowStockThreshold: number;
   trackStock: boolean;
   isFeatured: boolean;
+  avgRating: number;
+  totalReviews: number;
   status: ProductStatus;
-  promotion?: string | null;
   createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IReviewUser {
+  _id: string;
+  firstName: string;
+  lastName: string;
+  avatar?: string | null;
+}
+
+export interface IReview {
+  _id: string;
+  product: string;
+  user: IReviewUser | string;
+  rating: number;
+  comment: string;
+  isVerifiedPurchase: boolean;
+  isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

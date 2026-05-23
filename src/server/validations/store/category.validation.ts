@@ -2,8 +2,8 @@ import { z } from "zod";
 
 export const createCategorySchema = z.object({
   body: z.object({
-    name: z.string().trim().min(1, "Category name is required").trim(),
-    slug: z.string().trim().min(1, "Category slug is required"),
+    name: z.string().trim().min(1, "Category name is required"),
+    slug: z.string().trim().min(1).optional(),
     description: z.string().trim().optional(),
     isActive: z.boolean().optional(),
   }),

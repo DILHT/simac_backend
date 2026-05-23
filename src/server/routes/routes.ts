@@ -3,6 +3,9 @@ import { sendResponse } from "../utils/ApiResponse";
 import { env } from "@/config/env";
 import mongoose from "mongoose";
 import userRouter from "./user.routes";
+import storeRouter from "./store.routes";
+import communityRouter from "./community.routes";
+import applicationsRouter from "./application.routes";
 import authRouter from "./auth.routes";
 
 const router: Router = Router();
@@ -25,5 +28,8 @@ router.get("/health", (_req, res) => {
 //TODO: mount routes here
 router.use("/auth", authRouter);
 router.use("/user-management", userRouter);
+router.use("/store", storeRouter);
+router.use("/community", communityRouter);
+router.use("/applications", applicationsRouter);
 
 export default router;

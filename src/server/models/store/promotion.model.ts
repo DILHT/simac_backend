@@ -72,11 +72,15 @@ const PromotionSchema = new Schema(
       ref: "User",
       required: [true, "Promotion creator is required"],
     },
+    usedCount: {
+      type: Number,
+      default: 0,
+      min: [0, "Used count cannot be negative"],
+    },
   },
   { timestamps: true, versionKey: false },
 );
 
-PromotionSchema.index({ code: 1 }, { unique: true });
 PromotionSchema.index({ isActive: 1, startDate: 1, endDate: 1 });
 
 export type Promotion = InferSchemaType<typeof PromotionSchema> & {

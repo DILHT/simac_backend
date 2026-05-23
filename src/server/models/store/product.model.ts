@@ -77,11 +77,6 @@ const ProductSchema = new Schema(
       required: [true, "Product price is required"],
       min: [0, "Product price cannot be negative"],
     },
-    compareAtPrice: {
-      type: Number,
-      default: null,
-      min: [0, "Compare-at price cannot be negative"],
-    },
     costPrice: {
       type: Number,
       default: null,
@@ -91,7 +86,7 @@ const ProductSchema = new Schema(
       type: String,
       trim: true,
       uppercase: true,
-      default: "USD",
+      default: "MWK",
     },
     stockQty: {
       type: Number,
@@ -110,6 +105,17 @@ const ProductSchema = new Schema(
     isFeatured: {
       type: Boolean,
       default: false,
+    },
+    avgRating: {
+      type: Number,
+      default: 0,
+      min: [0, "Average rating cannot be negative"],
+      max: [5, "Average rating cannot exceed 5"],
+    },
+    totalReviews: {
+      type: Number,
+      default: 0,
+      min: [0, "Total reviews cannot be negative"],
     },
     status: {
       type: String,

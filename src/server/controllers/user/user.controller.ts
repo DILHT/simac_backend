@@ -1,3 +1,4 @@
+import type { Request, Response } from "express";
 import { UserModel } from "@/server/models/user";
 import type {
   CreateUserDTO,
@@ -8,6 +9,7 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "./activity-log.controller";
+import { uploadToCloudinary } from "@/server/utils/cloudinary";
 
 export const getUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
@@ -37,68 +39,101 @@ export const getUserById = asyncHandler(async (req, res) => {
   });
 });
 
-export const createUser = asyncHandler(async (req, res) => {
-  const body = req.body as CreateUserDTO;
+export const createUser = asyncHandler(
+  async (req: Request, res: Response) => {
+    const body = req.body as CreateUserDTO;
 
-  const existingEmail = await UserModel.findOne({ email: body.email });
-  const existingPhone = body.phone
-    ? await UserModel.findOne({ phone: body.phone })
-    : null;
+    const existingEmail = await UserModel.findOne({ email: body.email });
+    const existingPhone = body.phone
+      ? await UserModel.findOne({ phone: body.phone })
+      : null;
 
-  if (existingEmail)
-    throw new ApiError(
-      409,
-      `A user with this email: ${existingEmail.email} already exists`,
+    if (existingEmail)
+      throw new ApiError(
+        409,
+        `A user with this email: ${existingEmail.email} already exists`,
+      );
+
+    if (existingPhone)
+      throw new ApiError(
+        409,
+        `A user with this phone number: ${existingPhone.phone} already exists`,
+      );
+
+    let avatar = body.avatar ?? null;
+
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer, {
+        folder: "simac/users",
+        resource_type: "image",
+        transformation: [
+          { width: 400, height: 400, crop: "fill", gravity: "face" },
+        ],
+      });
+      avatar = result.secure_url;
+    }
+
+    const user = await UserModel.create({ ...body, avatar });
+
+    logActivity({
+      action: "CREATE",
+      resource: "USER",
+      resourceId: user._id.toString(),
+      description: `User ${user.firstName} ${user.lastName} (${user.email}) created`,
+      req,
+    });
+
+    sendResponse(res, {
+      statusCode: 201,
+      message: "User created successfully",
+      data: user,
+    });
+  },
+);
+
+export const updateUser = asyncHandler(
+  async (req: Request, res: Response) => {
+    const body = req.body as UpdateUserDTO;
+
+    let updateBody: UpdateUserDTO = body;
+
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer, {
+        folder: "simac/users",
+        public_id: `avatar_${req.params.id}`,
+        overwrite: true,
+        invalidate: true,
+        resource_type: "image",
+        transformation: [
+          { width: 400, height: 400, crop: "fill", gravity: "face" },
+        ],
+      });
+      updateBody = { ...body, avatar: result.secure_url };
+    }
+
+    const user = await UserModel.findByIdAndUpdate(
+      req.params.id,
+      { $set: updateBody },
+      { new: true, runValidators: true },
     );
 
-  if (existingPhone)
-    throw new ApiError(
-      409,
-      `A user with this phone number: ${existingPhone.phone} already exists`,
-    );
+    if (!user) throw new ApiError(404, "User not found");
 
-  const user = await UserModel.create(body);
+    logActivity({
+      action: "UPDATE",
+      resource: "USER",
+      resourceId: user._id.toString(),
+      description: `User ${user.firstName} ${user.lastName} (${user.email}) updated`,
+      req,
+    });
 
-  logActivity({
-    action: "CREATE",
-    resource: "USER",
-    resourceId: user._id.toString(),
-    description: `User ${user.firstName} ${user.lastName} (${user.email}) created`,
-    req,
-  });
-
-  sendResponse(res, {
-    statusCode: 201,
-    message: "User created successfully",
-    data: user,
-  });
-});
-
-export const updateUser = asyncHandler(async (req, res) => {
-  const body = req.body as UpdateUserDTO;
-
-  const user = await UserModel.findByIdAndUpdate(
-    req.params.id,
-    { $set: body },
-    { new: true, runValidators: true },
-  );
-
-  if (!user) throw new ApiError(404, "User not found");
-
-  logActivity({
-    action: "UPDATE",
-    resource: "USER",
-    resourceId: user._id.toString(),
-    description: `User ${user.firstName} ${user.lastName} (${user.email}) updated`,
-    req,
-  });
-
-  sendResponse(res, {
-    statusCode: 200,
-    message: "User updated successfully",
-    data: user,
-  });
-});
+    sendResponse(res, {
+      statusCode: 200,
+      message: "User updated successfully",
+      data: user,
+    });
+  },
+);
 
 export const deleteUser = asyncHandler(async (req, res) => {
   const user = await UserModel.findByIdAndDelete(req.params.id);

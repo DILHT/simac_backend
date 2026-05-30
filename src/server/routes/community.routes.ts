@@ -7,6 +7,7 @@ import {
   updateAffiliate,
 } from "../controllers/community/affiliate.controller";
 import { validateRequest } from "../middleware/validate-request";
+import { uploadSingle } from "../middleware/upload";
 import {
   createAffiliateSchema,
   createDonationSchema,
@@ -84,11 +85,13 @@ communityRouter.get(
 );
 communityRouter.post(
   "/affiliates",
+  uploadSingle("logo"),
   validateRequest(createAffiliateSchema),
   asyncHandler(createAffiliate),
 );
 communityRouter.put(
   "/affiliates/:id",
+  uploadSingle("logo"),
   validateRequest(updateAffiliateSchema),
   asyncHandler(updateAffiliate),
 );

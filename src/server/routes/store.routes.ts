@@ -93,13 +93,13 @@ storeRouter.get(
 );
 storeRouter.post(
   "/products",
-  uploadArray("images", 20),
+  uploadArray("imageFiles", 5),
   validateRequest(createProductSchema),
   asyncHandler(createProduct),
 );
 storeRouter.put(
   "/products/:id",
-  uploadArray("images", 20),
+  uploadArray("imageFiles", 5),
   validateRequest(updateProductSchema),
   asyncHandler(updateProduct),
 );

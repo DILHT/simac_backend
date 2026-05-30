@@ -7,6 +7,7 @@ import storeRouter from "./store.routes";
 import communityRouter from "./community.routes";
 import applicationsRouter from "./application.routes";
 import authRouter from "./auth.routes";
+import blogRouter from "./blog.routes";
 
 const router: Router = Router();
 
@@ -31,5 +32,6 @@ router.use("/user-management", userRouter);
 router.use("/store", storeRouter);
 router.use("/community", communityRouter);
 router.use("/applications", applicationsRouter);
+router.use("/blogs", blogRouter);
 
 export default router;

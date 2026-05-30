@@ -9,8 +9,8 @@ export function getActorId(req: WithUser): string {
   return req.user?.id ?? PLACEHOLDER_ACTOR_ID;
 }
 
-export function getActorName(req: WithUser): string | null {
-  return req.user?.name ?? null;
+export function getActorName(_req: WithUser): string | null {
+  return  null; //req.user?.name ??
 }
 
 export function getActorRole(req: WithUser): string | null {

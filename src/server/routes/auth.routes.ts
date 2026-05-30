@@ -23,7 +23,7 @@ import {
   setPassword,
   inviteUser,
   googleCallback,
-} from "@/server/controllers/auth/auth.contoller";
+} from "@/server/controllers/auth/auth.controller";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
 import { passport } from "@/config/passport";
 

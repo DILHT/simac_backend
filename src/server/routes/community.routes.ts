@@ -11,17 +11,26 @@ import {
   createAffiliateSchema,
   createDonationSchema,
   createVolunteerSchema,
+  volunteerListQuerySchema,
+  approveVolunteerSchema,
+  rejectVolunteerSchema,
+  activateVolunteerSchema,
+  updateVolunteerNotesSchema,
   txRefSchema,
   updateAffiliateSchema,
   updateDonationSchema,
-  updateVolunteerSchema,
 } from "../validations/community";
 import { idSchema } from "../validations/common/id.validation";
 import {
   createVolunteer,
   getVolunteerById,
   getVolunteers,
-  updateVolunteer,
+  startVolunteerReview,
+  approveVolunteer,
+  rejectVolunteer,
+  activateVolunteer,
+  deactivateVolunteer,
+  updateVolunteerNotes,
 } from "../controllers/community/volunteer.controller";
 import {
   createDonation,
@@ -85,7 +94,11 @@ communityRouter.put(
 );
 
 // Volunteers
-communityRouter.get("/volunteers", asyncHandler(getVolunteers));
+communityRouter.get(
+  "/volunteers",
+  validateRequest(volunteerListQuerySchema),
+  asyncHandler(getVolunteers),
+);
 communityRouter.get(
   "/volunteers/:id",
   validateRequest(idSchema),
@@ -96,10 +109,35 @@ communityRouter.post(
   validateRequest(createVolunteerSchema),
   asyncHandler(createVolunteer),
 );
-communityRouter.put(
-  "/volunteers/:id",
-  validateRequest(updateVolunteerSchema),
-  asyncHandler(updateVolunteer),
+communityRouter.patch(
+  "/volunteers/:id/review",
+  validateRequest(idSchema),
+  asyncHandler(startVolunteerReview),
+);
+communityRouter.patch(
+  "/volunteers/:id/approve",
+  validateRequest(approveVolunteerSchema),
+  asyncHandler(approveVolunteer),
+);
+communityRouter.patch(
+  "/volunteers/:id/reject",
+  validateRequest(rejectVolunteerSchema),
+  asyncHandler(rejectVolunteer),
+);
+communityRouter.patch(
+  "/volunteers/:id/activate",
+  validateRequest(activateVolunteerSchema),
+  asyncHandler(activateVolunteer),
+);
+communityRouter.patch(
+  "/volunteers/:id/deactivate",
+  validateRequest(idSchema),
+  asyncHandler(deactivateVolunteer),
+);
+communityRouter.patch(
+  "/volunteers/:id/notes",
+  validateRequest(updateVolunteerNotesSchema),
+  asyncHandler(updateVolunteerNotes),
 );
 
 export default communityRouter;

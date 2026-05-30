@@ -1,5 +1,5 @@
 import "http";
-import "express-serve-static-core";
+// import "express-serve-static-core";
 
 declare module "http" {
   interface IncomingMessage {
@@ -7,15 +7,15 @@ declare module "http" {
   }
 }
 
-declare module "express-serve-static-core" {
-  interface Request {
-    user?: {
-      id: string;
-      name?: string;
-      role?: string;
-    };
-  }
-}
+// declare module "express-serve-static-core" {
+//   interface Request {
+//     user?: {
+//       id: string;
+//       name?: string;
+//       role?: string;
+//     };
+//   }
+// }
 import type { Types } from "mongoose";
 
 /**

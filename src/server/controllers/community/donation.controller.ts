@@ -105,6 +105,43 @@ async function verifyPayChanguTransaction(txRef: string) {
   return json.data ?? null;
 }
 
+function mapPaychanguChannel(
+  channel?: string,
+): "mobile_money" | "bank_transfer" | "card" | null {
+  switch (channel?.toLowerCase()) {
+    case "mobile_money":
+    case "mobile_bank_transfer":
+      return "mobile_money";
+    case "bank_transfer":
+      return "bank_transfer";
+    case "card":
+      return "card";
+    default:
+      return null;
+  }
+}
+
+function mapPaychanguProvider(
+  provider?: string,
+): "airtel_money" | "mpamba" | "bank" | "visa" | "mastercard" | "other" | null {
+  switch (provider?.toLowerCase()) {
+    case "airtel":
+    case "airtel_money":
+      return "airtel_money";
+    case "tnm":
+    case "mpamba":
+      return "mpamba";
+    case "bank":
+      return "bank";
+    case "visa":
+      return "visa";
+    case "mastercard":
+      return "mastercard";
+    default:
+      return provider ? "other" : null;
+  }
+}
+
 function getWebhookSignature(payload: string) {
   return crypto
     .createHmac("sha256", env.PAYCHANGU_WEBHOOK_SECRET)
@@ -159,6 +196,12 @@ async function reconcileDonationByTxRef(
     verification.reference ?? donation.paychanguReference;
   donation.verifiedAt = new Date();
 
+  const channel = verification.authorization?.channel;
+  const provider = verification.authorization?.provider;
+  donation.paymentMethod =
+    mapPaychanguChannel(channel) ?? donation.paymentMethod;
+  donation.provider = mapPaychanguProvider(provider) ?? donation.provider;
+
   await donation.save();
 
   await logActivity({
@@ -192,8 +235,6 @@ export const createDonation = asyncHandler(
       phone: body.phone,
       currency: body.currency,
       amount: body.amount,
-      paymentMethod: body.paymentMethod,
-      provider: body.provider,
       purpose: body.purpose ?? undefined,
       notes: body.notes ?? undefined,
       txRef,
@@ -228,8 +269,6 @@ export const createDonation = asyncHandler(
           email: donation.email,
           amount: donation.amount,
           currency: donation.currency,
-          paymentMethod: donation.paymentMethod,
-          provider: donation.provider,
           txRef: donation.txRef,
         },
         req,

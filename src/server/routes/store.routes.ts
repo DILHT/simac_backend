@@ -31,6 +31,7 @@ import {
   getProducts,
   updateProduct,
 } from "../controllers/store/product.controller";
+import { uploadArray } from "../middleware/upload";
 import {
   createReview,
   deleteReview,
@@ -92,11 +93,13 @@ storeRouter.get(
 );
 storeRouter.post(
   "/products",
+  uploadArray("imageFiles", 5),
   validateRequest(createProductSchema),
   asyncHandler(createProduct),
 );
 storeRouter.put(
   "/products/:id",
+  uploadArray("imageFiles", 5),
   validateRequest(updateProductSchema),
   asyncHandler(updateProduct),
 );

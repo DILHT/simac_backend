@@ -13,17 +13,56 @@ import {
 import slugify from "slugify";
 import { getActorId } from "@/server/utils/request.utils";
 import { normalizeProductImages } from "@/server/utils/image";
+import { uploadToCloudinary } from "@/server/utils/cloudinary";
+import type { IProductImage } from "@/types/store.types";
+import type { CreateProductDTO } from "@/server/validations/store/product.validation";
+
+async function resolveProductImages(
+  files: Express.Multer.File[] | undefined,
+  bodyImages: CreateProductDTO["images"],
+): Promise<IProductImage[]> {
+  const existing: IProductImage[] = (bodyImages ?? []).map((img) => ({
+    url: img.url,
+    isPrimary: img.isPrimary ?? false,
+    alt: img.alt ?? undefined,
+  }));
+
+  if (!files || files.length === 0) return existing;
+
+  const uploaded = await Promise.all(
+    files.map((file) =>
+      uploadToCloudinary(file.buffer, {
+        folder: "simac/products",
+        resource_type: "image",
+        transformation: [{ width: 800, height: 800, crop: "limit" }],
+      }),
+    ),
+  );
+
+  const newImages: IProductImage[] = uploaded.map((result) => ({
+    url: result.secure_url,
+    isPrimary: false,
+  }));
+
+  return [...existing, ...newImages];
+}
 
 export const createProduct = asyncHandler(
   async (req: Request, res: Response) => {
+    const body = req.body as CreateProductDTO;
     const slug =
-      req.body.slug ?? slugify(req.body.name, { lower: true, strict: true });
+      body.slug ?? slugify(body.name, { lower: true, strict: true });
+
+    const uploadedFiles = Array.isArray(req.files)
+      ? (req.files as Express.Multer.File[])
+      : undefined;
+    const images = await resolveProductImages(uploadedFiles, body.images);
 
     const product = await ProductModel.create({
-      ...req.body,
+      ...body,
       slug,
       createdBy: getActorId(req),
-      images: normalizeProductImages(req.body.images),
+      images: normalizeProductImages(images),
     });
 
     await syncInventoryRecord(
@@ -64,15 +103,25 @@ export const createProduct = asyncHandler(
 
 export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
+  const { search, status } = req.query as { search?: string; status?: string };
+
+  const filter: Record<string, unknown> = {};
+  if (status) filter.status = status;
+  if (search) {
+    filter.$or = [
+      { name: { $regex: search, $options: "i" } },
+      { sku: { $regex: search, $options: "i" } },
+    ];
+  }
 
   const [rawProducts, total, activePromotions] = await Promise.all([
-    ProductModel.find()
+    ProductModel.find(filter)
       .populate("categories")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
-    ProductModel.countDocuments(),
+    ProductModel.countDocuments(filter),
     getActivePromotions(),
   ]);
 
@@ -113,13 +162,28 @@ export const getProductById = asyncHandler(
 
 export const updateProduct = asyncHandler(
   async (req: Request, res: Response) => {
+    const body = req.body as CreateProductDTO;
+
+    const uploadedFiles = Array.isArray(req.files)
+      ? (req.files as Express.Multer.File[])
+      : undefined;
+    const hasFiles = uploadedFiles && uploadedFiles.length > 0;
+    const hasBodyImages = body.images && body.images.length > 0;
+
+    const imagesUpdate =
+      hasFiles || hasBodyImages
+        ? {
+            images: normalizeProductImages(
+              await resolveProductImages(uploadedFiles, body.images),
+            ),
+          }
+        : {};
+
     const updatePayload = {
-      ...req.body,
-      ...(req.body.images
-        ? { images: normalizeProductImages(req.body.images) }
-        : {}),
-      ...(req.body.name && !req.body.slug
-        ? { slug: slugify(req.body.name, { lower: true, strict: true }) }
+      ...body,
+      ...imagesUpdate,
+      ...(body.name && !body.slug
+        ? { slug: slugify(body.name, { lower: true, strict: true }) }
         : {}),
     };
 

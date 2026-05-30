@@ -48,6 +48,8 @@ const AffiliateSchema = new Schema(
       trim: true,
       lowercase: true,
       default: null,
+      unique: true,
+      sparse: true,
     },
 
     status: {

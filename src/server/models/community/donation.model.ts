@@ -41,7 +41,7 @@ const DonationSchema = new Schema(
         values: ["mobile_money", "bank_transfer", "cash", "card"],
         message: "Invalid payment method",
       },
-      required: [true, "Payment method is required"],
+      default: null,
     },
 
     provider: {
@@ -57,7 +57,7 @@ const DonationSchema = new Schema(
         ],
         message: "Invalid payment provider",
       },
-      required: [true, "Payment provider is required"],
+      default: null,
     },
     paymentGateway: {
       type: String,

@@ -5,6 +5,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
+import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import type {
   CreateAffiliateDTO,
   UpdateAffiliateDTO,
@@ -14,7 +15,18 @@ export const createAffiliate = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateAffiliateDTO;
 
-    const affiliate = await AffiliateModel.create(body);
+    let logo = body.logo ?? null;
+
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer, {
+        folder: "simac/affiliates",
+        resource_type: "image",
+        transformation: [{ width: 400, height: 400, crop: "limit" }],
+      });
+      logo = result.secure_url;
+    }
+
+    const affiliate = await AffiliateModel.create({ ...body, logo });
 
     await logActivity({
       action: "CREATE_AFFILIATE",
@@ -79,9 +91,23 @@ export const updateAffiliate = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as UpdateAffiliateDTO;
 
+    let updateData: UpdateAffiliateDTO = body;
+
+    if (req.file) {
+      const result = await uploadToCloudinary(req.file.buffer, {
+        folder: "simac/affiliates",
+        public_id: `affiliate_${req.params.id}`,
+        overwrite: true,
+        invalidate: true,
+        resource_type: "image",
+        transformation: [{ width: 400, height: 400, crop: "limit" }],
+      });
+      updateData = { ...body, logo: result.secure_url };
+    }
+
     const affiliate = await AffiliateModel.findByIdAndUpdate(
       req.params.id,
-      body,
+      updateData,
       { new: true, runValidators: true },
     );
 

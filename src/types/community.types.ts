@@ -13,8 +13,8 @@ export interface IDonation {
   phone: string;
   currency: string;
   amount: number;
-  paymentMethod: DonationPaymentMethod;
-  provider: DonationProvider;
+  paymentMethod: DonationPaymentMethod | null;
+  provider: DonationProvider | null;
   transactionRef?: string | null;
   purpose?: string | null;
   status: DonationStatus;
@@ -88,5 +88,10 @@ export interface IPayChanguVerificationResponse {
     reference?: string;
     currency?: string;
     amount?: number;
+    authorization?: {
+      channel?: string;
+      provider?: string;
+      completion_timestamp?: string;
+    };
   };
 }

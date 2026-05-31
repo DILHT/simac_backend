@@ -10,6 +10,7 @@ import authRouter from "./auth.routes";
 import blogRouter from "./blog.routes";
 import newsRouter from "./news.routes";
 import galleryRouter from "./gallery.routes";
+import enquiryRouter from "./enquiry.routes";
 
 const router: Router = Router();
 
@@ -37,5 +38,6 @@ router.use("/applications", applicationsRouter);
 router.use("/blogs", blogRouter);
 router.use("/news", newsRouter);
 router.use("/gallery", galleryRouter);
+router.use("/enquiries", enquiryRouter);
 
 export default router;

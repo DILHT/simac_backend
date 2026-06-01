@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import { InventoryModel, ProductModel } from "@/server/models/store";
+import { CategoryModel, InventoryModel, ProductModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
 import {
@@ -103,20 +103,49 @@ export const createProduct = asyncHandler(
 
 export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
-  const { search, status } = req.query as { search?: string; status?: string };
+  const { search, status, category, isFeatured, parentCategoryName } = req.query as {
+    search?: string;
+    status?: string;
+    category?: string;
+    isFeatured?: string;
+    parentCategoryName?: string;
+  };
 
   const filter: Record<string, unknown> = {};
   if (status) filter.status = status;
+  if (isFeatured === "true") filter.isFeatured = true;
   if (search) {
     filter.$or = [
       { name: { $regex: search, $options: "i" } },
       { sku: { $regex: search, $options: "i" } },
     ];
   }
+  if (category) {
+    const categoryDoc = await CategoryModel.findOne({
+      name: { $regex: new RegExp(String(category), "i") },
+    });
+    if (categoryDoc) {
+      filter.categories = categoryDoc._id;
+    }
+  }
+  // Filter by all sub-categories whose parent matches the given name
+  if (parentCategoryName) {
+    const parentDoc = await CategoryModel.findOne({
+      name: { $regex: new RegExp(String(parentCategoryName), "i") },
+      parent: null,
+    });
+    if (parentDoc) {
+      const children = await CategoryModel.find(
+        { parent: parentDoc._id },
+        { _id: 1 },
+      ).lean();
+      filter.categories = { $in: children.map((c) => c._id) };
+    }
+  }
 
   const [rawProducts, total, activePromotions] = await Promise.all([
     ProductModel.find(filter)
-      .populate("categories")
+      .populate({ path: "categories", populate: { path: "parent", select: "name _id" } })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)

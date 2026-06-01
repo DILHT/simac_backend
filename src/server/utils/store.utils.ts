@@ -296,7 +296,7 @@ export async function placeOrder(input: CreateOrderDTO) {
             discountAmount,
             deliveryFee,
             totalAmount,
-            currency: "USD",
+            currency: "MWK",
             promotionCode: input.promotionCode ?? null,
             paymentStatus: "pending",
             orderStatus: "pending",

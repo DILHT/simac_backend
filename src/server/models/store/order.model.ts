@@ -147,7 +147,7 @@ const OrderSchema = new Schema(
     },
     currency: {
       type: String,
-      default: "USD",
+      default: "MWK",
       trim: true,
       uppercase: true,
     },
@@ -208,6 +208,27 @@ const OrderSchema = new Schema(
     cancelledReason: {
       type: String,
       trim: true,
+      default: null,
+    },
+    txRef: {
+      type: String,
+      trim: true,
+      default: null,
+      unique: true,
+      sparse: true,
+    },
+    checkoutUrl: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    paychanguReference: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    verifiedAt: {
+      type: Date,
       default: null,
     },
   },

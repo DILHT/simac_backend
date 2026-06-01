@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { randomUUID } from "crypto";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -10,6 +11,7 @@ import {
   placeOrder,
   syncProductStockQty,
 } from "@/server/utils/store.utils";
+import { env } from "@/config/env";
 import type {
   CreateOrderDTO,
   UpdateOrderDTO,
@@ -19,10 +21,66 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
   const body = req.body as CreateOrderDTO;
   const order = await placeOrder(body);
 
+  // Initiate PayChangu checkout
+  const txRef = `SIMAC-ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  let checkoutUrl: string | null = null;
+
+  try {
+    const nameParts = order.customerName.split(" ");
+    const firstName = nameParts[0] ?? order.customerName;
+    const lastName = nameParts.slice(1).join(" ") || firstName;
+
+    const paychanguRes = await fetch("https://api.paychangu.com/payment", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.PAYCHANGU_SECRET_KEY ?? ""}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        amount: order.totalAmount,
+        currency: "MWK",
+        tx_ref: txRef,
+        first_name: firstName,
+        last_name: lastName,
+        email: order.customerEmail,
+        callback_url: `${env.FRONTEND_URL}/store/orders/return`,
+        return_url: `${env.FRONTEND_URL}/store/orders/return`,
+        meta: { orderId: order._id.toString() },
+        customization: {
+          title: "SIMAC Store Order",
+          description: order.orderNumber,
+        },
+      }),
+    });
+
+    const paychanguJson = (await paychanguRes.json()) as {
+      status?: string;
+      data?: { checkout_url?: string; link?: string };
+    };
+
+    const resolvedCheckoutUrl =
+      paychanguJson?.data?.checkout_url ?? paychanguJson?.data?.link ?? null;
+
+    if (paychanguRes.ok && resolvedCheckoutUrl) {
+      checkoutUrl = resolvedCheckoutUrl;
+      order.txRef = txRef;
+      order.checkoutUrl = checkoutUrl;
+      await order.save();
+    } else {
+      console.warn(
+        "[createOrder] PayChangu checkout initiation failed:",
+        paychanguJson,
+      );
+    }
+  } catch (err) {
+    console.warn("[createOrder] PayChangu request error:", err);
+  }
+
   sendResponse(res, {
     statusCode: 201,
     message: "Order created successfully",
-    data: order,
+    data: { order, checkoutUrl },
   });
 });
 
@@ -146,3 +204,75 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
     data: order,
   });
 });
+
+export const verifyOrderPayment = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { txRef } = req.params;
+    const order = await OrderModel.findOne({ txRef });
+    if (!order) throw new ApiError(404, "Order not found");
+
+    if (order.paymentStatus === "paid") {
+      return sendResponse(res, {
+        statusCode: 200,
+        message: "Payment already confirmed",
+        data: order,
+      });
+    }
+
+    // Verify with PayChangu
+    const verifyRes = await fetch(
+      `https://api.paychangu.com/verify-payment/${txRef}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.PAYCHANGU_SECRET_KEY ?? ""}`,
+          Accept: "application/json",
+        },
+      },
+    );
+
+    const json = (await verifyRes.json()) as {
+      status?: string;
+      data?: {
+        status?: string;
+        reference?: string;
+        amount?: number | string;
+        currency?: string;
+      };
+    };
+
+    if (
+      !verifyRes.ok ||
+      !["success", "successful"].includes(json.status?.toLowerCase() ?? "")
+    ) {
+      throw new ApiError(502, "Failed to verify payment with PayChangu");
+    }
+
+    const data = json.data;
+    const paymentSucceeded = ["success", "successful"].includes(
+      data?.status?.toLowerCase() ?? "",
+    );
+
+    if (paymentSucceeded) {
+      order.paymentStatus = "paid";
+      order.paidAt = new Date();
+      order.verifiedAt = new Date();
+      order.paychanguReference = data?.reference ?? null;
+      await order.save();
+
+      await logActivity({
+        action: "ORDER_PAYMENT_CONFIRMED",
+        resource: "Order",
+        resourceId: order._id.toString(),
+        description: `Order ${order.orderNumber} payment confirmed`,
+        metadata: { txRef },
+        req,
+      });
+    }
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: paymentSucceeded ? "Payment confirmed" : "Payment not confirmed",
+      data: order,
+    });
+  },
+);

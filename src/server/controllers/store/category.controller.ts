@@ -45,7 +45,7 @@ export const getCategories = asyncHandler(
     const { page, limit, skip } = getPagination(req.query);
 
     const [categories, total] = await Promise.all([
-      CategoryModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      CategoryModel.find().populate("parent", "name _id").sort({ parent: 1, name: 1 }).skip(skip).limit(limit),
       CategoryModel.countDocuments(),
     ]);
 

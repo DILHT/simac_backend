@@ -57,6 +57,7 @@ import {
   getOrderById,
   getOrders,
   updateOrder,
+  verifyOrderPayment,
 } from "../controllers/store/order.controller";
 
 const storeRouter = Router();
@@ -179,6 +180,7 @@ storeRouter.put(
 
 // orders
 storeRouter.get("/orders", asyncHandler(getOrders));
+storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
 storeRouter.get(
   "/orders/:id",
   validateRequest(idSchema),

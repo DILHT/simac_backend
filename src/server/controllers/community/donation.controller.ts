@@ -12,14 +12,11 @@ import type {
   CreateDonationDTO,
   UpdateDonationDTO,
 } from "@/server/validations/community/donation.validation";
-import {
-  generateTxRef,
-  getBaseUrl,
-  splitFullName,
-} from "@/server/utils/community.utils";
+import { generateTxRef, splitFullName } from "@/server/utils/community.utils";
 import type {
   IPayChanguCheckoutResponse,
   IPayChanguVerificationResponse,
+  IPayChanguWebhookPayload,
 } from "@/types/community.types";
 
 async function createPayChanguCheckout(params: {
@@ -95,7 +92,10 @@ async function verifyPayChanguTransaction(txRef: string) {
 
   const json = (await response.json()) as IPayChanguVerificationResponse;
 
-  if (!response.ok || json.status !== "success") {
+  if (
+    !response.ok ||
+    !["success", "successful"].includes(json.status?.toLowerCase() ?? "")
+  ) {
     throw new ApiError(
       502,
       json.message ?? "Failed to verify PayChangu transaction",
@@ -105,41 +105,50 @@ async function verifyPayChanguTransaction(txRef: string) {
   return json.data ?? null;
 }
 
+type PayChanguAuth = NonNullable<
+  NonNullable<IPayChanguVerificationResponse["data"]>["authorization"]
+>;
+
 function mapPaychanguChannel(
-  channel?: string,
+  auth?: PayChanguAuth,
 ): "mobile_money" | "bank_transfer" | "card" | null {
-  switch (channel?.toLowerCase()) {
-    case "mobile_money":
-    case "mobile_bank_transfer":
-      return "mobile_money";
-    case "bank_transfer":
-      return "bank_transfer";
-    case "card":
-      return "card";
-    default:
-      return null;
+  if (!auth) return null;
+
+  if (auth.card_number || auth.brand) return "card";
+
+  const p = auth.provider?.toLowerCase() ?? "";
+  if (
+    auth.mobile_number ||
+    p.includes("airtel") ||
+    p.includes("tnm") ||
+    p.includes("mpamba")
+  ) {
+    return "mobile_money";
   }
+
+  const ch = auth.channel?.toLowerCase() ?? "";
+  if (ch === "card") return "card";
+  if (ch.includes("bank")) return "bank_transfer";
+  if (ch.includes("mobile") || ch.includes("mobile_money"))
+    return "mobile_money";
+  if (ch === "test") return null;
+
+  return null;
 }
 
 function mapPaychanguProvider(
-  provider?: string,
+  auth?: PayChanguAuth,
 ): "airtel_money" | "mpamba" | "bank" | "visa" | "mastercard" | "other" | null {
-  switch (provider?.toLowerCase()) {
-    case "airtel":
-    case "airtel_money":
-      return "airtel_money";
-    case "tnm":
-    case "mpamba":
-      return "mpamba";
-    case "bank":
-      return "bank";
-    case "visa":
-      return "visa";
-    case "mastercard":
-      return "mastercard";
-    default:
-      return provider ? "other" : null;
-  }
+  // For card payments use brand; for mobile/bank use provider
+  const raw = (auth?.provider ?? auth?.brand ?? "").toLowerCase();
+  if (!raw) return null;
+
+  if (raw.includes("airtel")) return "airtel_money";
+  if (raw.includes("tnm") || raw.includes("mpamba")) return "mpamba";
+  if (raw === "visa") return "visa";
+  if (raw.includes("master")) return "mastercard";
+  if (raw.includes("bank")) return "bank";
+  return "other";
 }
 
 function getWebhookSignature(payload: string) {
@@ -169,7 +178,8 @@ async function reconcileDonationByTxRef(
   if (
     !verification ||
     verification.tx_ref !== donation.txRef ||
-    verification.currency !== donation.currency ||
+    (verification.currency ?? "").toUpperCase() !==
+      donation.currency.toUpperCase() ||
     Number(verification.amount ?? 0) < Number(donation.amount)
   ) {
     donation.status = "failed";
@@ -191,16 +201,32 @@ async function reconcileDonationByTxRef(
     return donation;
   }
 
-  donation.status = verification.status === "success" ? "confirmed" : "failed";
+  // Accept both "success" and "successful" (PayChangu uses both depending on payment type)
+  const paymentSucceeded = ["success", "successful"].includes(
+    verification.status?.toLowerCase() ?? "",
+  );
+  donation.status = paymentSucceeded ? "confirmed" : "failed";
   donation.paychanguReference =
     verification.reference ?? donation.paychanguReference;
   donation.verifiedAt = new Date();
 
-  const channel = verification.authorization?.channel;
-  const provider = verification.authorization?.provider;
-  donation.paymentMethod =
-    mapPaychanguChannel(channel) ?? donation.paymentMethod;
-  donation.provider = mapPaychanguProvider(provider) ?? donation.provider;
+  const auth = verification.authorization;
+  donation.paymentMethod = mapPaychanguChannel(auth) ?? donation.paymentMethod;
+  donation.provider = mapPaychanguProvider(auth) ?? donation.provider;
+
+  if (auth?.mobile_number && !donation.phone) {
+    donation.phone = auth.mobile_number;
+  }
+  if (auth?.card_number) {
+    donation.cardNumber = auth.card_number;
+    donation.cardExpiry = auth.expiry ?? null;
+  }
+  // Bank details from direct-charge verify (hosted checkout may omit these)
+  if (auth?.payer_bank) {
+    donation.payerBank = auth.payer_bank;
+    donation.payerAccountNumber = auth.payer_account_number ?? null;
+    donation.payerAccountName = auth.payer_account_name ?? null;
+  }
 
   await donation.save();
 
@@ -243,8 +269,7 @@ export const createDonation = asyncHandler(
     }).save();
 
     try {
-      const callbackUrl = `${getBaseUrl(req)}/api/v1/community/donations/paychangu/callback`;
-      const returnUrl = `${env.FRONTEND_URL}/donations/return`;
+      const donationReturnUrl = `${env.FRONTEND_URL}/donations/return`;
 
       const { checkoutUrl } = await createPayChanguCheckout({
         amount: donation.amount,
@@ -252,8 +277,8 @@ export const createDonation = asyncHandler(
         email: donation.email,
         fullName: donation.fullName,
         txRef,
-        callbackUrl,
-        returnUrl,
+        callbackUrl: donationReturnUrl,
+        returnUrl: donationReturnUrl,
         purpose: donation.purpose,
       });
 
@@ -448,7 +473,16 @@ export const paychanguWebhook = asyncHandler(
       throw new ApiError(400, "Transaction reference is required");
     }
 
-    await reconcileDonationByTxRef(txRef, req, "webhook");
+    const donation = await reconcileDonationByTxRef(txRef, req, "webhook");
+
+    const webhookBody = req.body as IPayChanguWebhookPayload;
+    const bankDetails = webhookBody.authorization?.bank_payment_details;
+    if (bankDetails && donation && !donation.payerBank) {
+      donation.payerBank = bankDetails.payer_bank ?? null;
+      donation.payerAccountNumber = bankDetails.payer_account_number ?? null;
+      donation.payerAccountName = bankDetails.payer_account_name ?? null;
+      await donation.save();
+    }
 
     sendResponse(res, {
       statusCode: 200,

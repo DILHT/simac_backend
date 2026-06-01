@@ -4,7 +4,7 @@ export const createDonationSchema = z.object({
   body: z.object({
     fullName: z.string().trim().min(1, "Full name is required"),
     email: z.email("Valid email is required"),
-    phone: z.string().trim().min(1, "Phone number is required"),
+    phone: z.string().trim().optional().nullable(),
     currency: z.string().trim().min(1, "Currency is required"),
     amount: z.number().positive("Donation amount must be greater than 0"),
     purpose: z.string().trim().optional().nullable(),

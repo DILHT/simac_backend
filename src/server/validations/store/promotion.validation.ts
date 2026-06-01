@@ -115,8 +115,34 @@ export const setPromotionStatusSchema = z.object({
   }),
 });
 
+export const promotionCodeParamSchema = z.object({
+  params: z.object({
+    code: z.string().trim().min(1, "Promotion code is required"),
+  }),
+});
+
+export const validatePromotionSchema = z.object({
+  body: z.object({
+    code: z.string().trim().min(1, "Promotion code is required"),
+    items: z
+      .array(
+        z.object({
+          product: z.string().trim().min(1, "Product ID is required"),
+          quantity: z
+            .number()
+            .int()
+            .positive("Quantity must be a positive integer"),
+        }),
+      )
+      .min(1, "At least one item is required"),
+  }),
+});
+
 export type CreatePromotionDTO = z.infer<typeof createPromotionSchema>["body"];
 export type UpdatePromotionDTO = z.infer<typeof updatePromotionSchema>["body"];
 export type SetPromotionStatusDTO = z.infer<
   typeof setPromotionStatusSchema
+>["body"];
+export type ValidatePromotionDTO = z.infer<
+  typeof validatePromotionSchema
 >["body"];

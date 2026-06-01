@@ -14,6 +14,7 @@ import {
   createProductSchema,
   createPromotionSchema,
   createReviewSchema,
+  promotionCodeParamSchema,
   reviewParamsSchema,
   setPromotionStatusSchema,
   updateCategorySchema,
@@ -22,6 +23,7 @@ import {
   updateProductSchema,
   updatePromotionSchema,
   updateReviewSchema,
+  validatePromotionSchema,
 } from "../validations/store";
 import { idSchema } from "../validations/common/id.validation";
 import {
@@ -42,10 +44,13 @@ import {
 import {
   createPromotion,
   deletePromotion,
+  getPromotionByCode,
   getPromotionById,
+  getPromotionProducts,
   getPromotions,
   setPromotionStatus,
   updatePromotion,
+  validatePromotion,
 } from "../controllers/store/promotion.controller";
 import {
   getInventory,
@@ -140,6 +145,21 @@ storeRouter.patch(
 // Promotions
 storeRouter.get("/promotions", asyncHandler(getPromotions));
 storeRouter.get(
+  "/promotions/code/:code",
+  validateRequest(promotionCodeParamSchema),
+  asyncHandler(getPromotionByCode),
+);
+storeRouter.post(
+  "/promotions/validate",
+  validateRequest(validatePromotionSchema),
+  asyncHandler(validatePromotion),
+);
+storeRouter.get(
+  "/promotions/:id/products",
+  validateRequest(idSchema),
+  asyncHandler(getPromotionProducts),
+);
+storeRouter.get(
   "/promotions/:id",
   validateRequest(idSchema),
   asyncHandler(getPromotionById),
@@ -149,7 +169,7 @@ storeRouter.post(
   validateRequest(createPromotionSchema),
   asyncHandler(createPromotion),
 );
-storeRouter.put(
+storeRouter.patch(
   "/promotions/:id",
   validateRequest(updatePromotionSchema),
   asyncHandler(updatePromotion),

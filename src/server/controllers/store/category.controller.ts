@@ -12,16 +12,44 @@ import type {
 import slugify from "slugify";
 import { getActorId } from "@/server/utils/request.utils";
 
+const PROTECTED_PARENT_NAMES = ["instruments", "accessories"];
+
 export const createCategory = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateCategoryDTO;
     const slug = body.slug ?? slugify(body.name, { lower: true, strict: true });
 
-    const category = await CategoryModel.create({
-      ...body,
-      slug,
-      createdBy: getActorId(req),
-    });
+    if (body.parent) {
+      const parent = await CategoryModel.findById(body.parent);
+      if (!parent) {
+        throw new ApiError(400, "Parent category not found");
+      }
+      if (!PROTECTED_PARENT_NAMES.includes(parent.name.toLowerCase())) {
+        throw new ApiError(
+          400,
+          "Parent must be the Instruments or Accessories category",
+        );
+      }
+    }
+
+    let category;
+    try {
+      category = await CategoryModel.create({
+        ...body,
+        slug,
+        createdBy: getActorId(req),
+      });
+    } catch (err: unknown) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code: unknown }).code === 11000
+      ) {
+        throw new ApiError(409, "A category with that name or slug already exists");
+      }
+      throw err;
+    }
 
     await logActivity({
       action: "CREATE_CATEGORY",
@@ -45,7 +73,7 @@ export const getCategories = asyncHandler(
     const { page, limit, skip } = getPagination(req.query);
 
     const [categories, total] = await Promise.all([
-      CategoryModel.find().populate("parent", "name _id").sort({ parent: 1, name: 1 }).skip(skip).limit(limit),
+      CategoryModel.find().populate("parent", "name _id").sort({ parent: 1, name: 1, _id: 1 }).skip(skip).limit(limit),
       CategoryModel.countDocuments(),
     ]);
 
@@ -118,6 +146,21 @@ export const deleteCategory = asyncHandler(
 
     if (!category) {
       throw new ApiError(404, "Category not found");
+    }
+
+    if (
+      !category.parent &&
+      PROTECTED_PARENT_NAMES.includes(category.name.toLowerCase())
+    ) {
+      throw new ApiError(409, `The "${category.name}" category cannot be deleted`);
+    }
+
+    const childCount = await CategoryModel.countDocuments({ parent: category._id });
+    if (childCount > 0) {
+      throw new ApiError(
+        409,
+        `Cannot delete category: it has ${childCount} subcategory(ies). Remove them first.`,
+      );
     }
 
     const assignedCount = await ProductModel.countDocuments({

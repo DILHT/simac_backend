@@ -8,6 +8,7 @@ import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { syncProductRatingStats } from "@/server/utils/store.utils";
 import { logActivity } from "../user/activity-log.controller";
 import type { CreateReviewDTO, UpdateReviewDTO } from "@/server/validations/store";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 
 export const getProductReviews = asyncHandler(
   async (req: Request, res: Response) => {
@@ -20,7 +21,7 @@ export const getProductReviews = asyncHandler(
     const [reviews, total] = await Promise.all([
       ReviewModel.find({ product: id, isActive: true })
         .populate("user", "firstName lastName avatar")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -59,6 +60,11 @@ export const createReview = asyncHandler(
         403,
         "You can only review products you have purchased",
       );
+    }
+
+    const existing = await ReviewModel.findOne({ product: product._id, user: req.user.id });
+    if (existing) {
+      throw new ApiError(409, "You have already reviewed this product");
     }
 
     const review = await ReviewModel.create({
@@ -109,6 +115,15 @@ export const updateReview = asyncHandler(
     await review.save();
 
     await syncProductRatingStats(id);
+
+    await logActivity({
+      action: "UPDATE_REVIEW",
+      resource: "Review",
+      resourceId: review._id.toString(),
+      description: `Review updated for product ${id}`,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
+      req,
+    });
 
     sendResponse(res, {
       statusCode: 200,

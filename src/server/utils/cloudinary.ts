@@ -33,6 +33,11 @@ export function uploadToCloudinary(
   });
 }
 
-export function deleteFromCloudinary(publicId: string) {
-  return cloudinary.uploader.destroy(publicId);
+export function deleteFromCloudinary(publicId: string): Promise<void> {
+  return cloudinary.uploader
+    .destroy(publicId)
+    .then(() => undefined)
+    .catch((err: unknown) => {
+      console.error(`[cloudinary] Failed to delete asset ${publicId}:`, err);
+    });
 }

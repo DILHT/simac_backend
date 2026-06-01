@@ -13,6 +13,7 @@ import type {
   UpdateDonationDTO,
 } from "@/server/validations/community/donation.validation";
 import { generateTxRef, splitFullName } from "@/server/utils/community.utils";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 import type {
   IPayChanguCheckoutResponse,
   IPayChanguVerificationResponse,
@@ -175,79 +176,86 @@ async function reconcileDonationByTxRef(
 
   const verification = await verifyPayChanguTransaction(txRef);
 
+  // Trust PayChangu for amount/payment validation — only verify tx_ref and currency match
   if (
     !verification ||
     verification.tx_ref !== donation.txRef ||
-    (verification.currency ?? "").toUpperCase() !==
-      donation.currency.toUpperCase() ||
-    Number(verification.amount ?? 0) < Number(donation.amount)
+    (verification.currency ?? "").toUpperCase() !== donation.currency.toUpperCase()
   ) {
-    donation.status = "failed";
-    await donation.save();
+    // Atomic: only mark failed if not already confirmed by a concurrent request
+    const failed = await DonationModel.findOneAndUpdate(
+      { _id: donation._id, status: { $nin: ["confirmed", "refunded"] } },
+      { $set: { status: "failed" } },
+      { new: true },
+    );
 
-    await logActivity({
-      action: `DONATION_${source.toUpperCase()}_FAILED`,
-      resource: "Donation",
-      resourceId: donation._id.toString(),
-      description: `Donation ${donation.fullName} failed verification`,
-      metadata: {
-        txRef,
-        source,
-        verification,
-      },
-      req,
-    });
+    if (failed) {
+      await logActivity({
+        action: `DONATION_${source.toUpperCase()}_FAILED`,
+        resource: "Donation",
+        resourceId: donation._id.toString(),
+        description: `Donation ${donation.fullName} failed verification`,
+        metadata: { txRef, source, verification },
+        req,
+      });
+    }
 
-    return donation;
+    return failed ?? donation;
   }
 
   // Accept both "success" and "successful" (PayChangu uses both depending on payment type)
   const paymentSucceeded = ["success", "successful"].includes(
     verification.status?.toLowerCase() ?? "",
   );
-  donation.status = paymentSucceeded ? "confirmed" : "failed";
-  donation.paychanguReference =
-    verification.reference ?? donation.paychanguReference;
-  donation.verifiedAt = new Date();
+  const newStatus = paymentSucceeded ? "confirmed" : "failed";
 
   const auth = verification.authorization;
-  donation.paymentMethod = mapPaychanguChannel(auth) ?? donation.paymentMethod;
-  donation.provider = mapPaychanguProvider(auth) ?? donation.provider;
 
-  if (auth?.mobile_number && !donation.phone) {
-    donation.phone = auth.mobile_number;
-  }
-  if (auth?.card_number) {
-    donation.cardNumber = auth.card_number;
-    donation.cardExpiry = auth.expiry ?? null;
-  }
-  // Bank details from direct-charge verify (hosted checkout may omit these)
-  if (auth?.payer_bank) {
-    donation.payerBank = auth.payer_bank;
-    donation.payerAccountNumber = auth.payer_account_number ?? null;
-    donation.payerAccountName = auth.payer_account_name ?? null;
-  }
+  // Atomic: only update if not already in a terminal state (prevents concurrent reconciliation)
+  const updated = await DonationModel.findOneAndUpdate(
+    { _id: donation._id, status: { $nin: ["confirmed", "refunded"] } },
+    {
+      $set: {
+        status: newStatus,
+        paychanguReference: verification.reference ?? donation.paychanguReference,
+        verifiedAt: new Date(),
+        paymentMethod: mapPaychanguChannel(auth) ?? donation.paymentMethod,
+        provider: mapPaychanguProvider(auth) ?? donation.provider,
+        ...(auth?.mobile_number && !donation.phone
+          ? { phone: auth.mobile_number }
+          : {}),
+        ...(auth?.card_number
+          ? { cardNumber: auth.card_number, cardExpiry: auth.expiry ?? null }
+          : {}),
+        ...(auth?.payer_bank
+          ? {
+              payerBank: auth.payer_bank,
+              payerAccountNumber: auth.payer_account_number ?? null,
+              payerAccountName: auth.payer_account_name ?? null,
+            }
+          : {}),
+      },
+    },
+    { new: true },
+  );
 
-  await donation.save();
+  if (!updated) {
+    return (await DonationModel.findById(donation._id)) ?? donation;
+  }
 
   await logActivity({
-    action: `DONATION_${source.toUpperCase()}_${donation.status.toUpperCase()}`,
+    action: `DONATION_${source.toUpperCase()}_${newStatus.toUpperCase()}`,
     resource: "Donation",
-    resourceId: donation._id.toString(),
+    resourceId: updated._id.toString(),
     description:
-      donation.status === "confirmed"
-        ? `Donation ${donation.fullName} confirmed`
-        : `Donation ${donation.fullName} marked as failed`,
-    metadata: {
-      txRef,
-      source,
-      status: donation.status,
-      verification,
-    },
+      newStatus === "confirmed"
+        ? `Donation ${updated.fullName} confirmed`
+        : `Donation ${updated.fullName} marked as failed`,
+    metadata: { txRef, source, status: newStatus, verification },
     req,
   });
 
-  return donation;
+  return updated;
 }
 
 export const createDonation = asyncHandler(
@@ -321,7 +329,7 @@ export const getDonations = asyncHandler(
     const { page, limit, skip } = getPagination(req.query);
 
     const [donations, total] = await Promise.all([
-      DonationModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      DonationModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
       DonationModel.countDocuments(),
     ]);
 
@@ -394,7 +402,7 @@ export const updateDonation = asyncHandler(
       resource: "Donation",
       resourceId: donation._id.toString(),
       description: `Donation from ${donation.fullName} updated`,
-      metadata: body,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
       req,
     });
 

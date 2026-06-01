@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
-import { CategoryModel, InventoryModel, ProductModel } from "@/server/models/store";
+import mongoose from "mongoose";
+import { CategoryModel, InventoryModel, ProductModel, ReviewModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "../user/activity-log.controller";
 import {
@@ -44,7 +45,13 @@ async function resolveProductImages(
     isPrimary: false,
   }));
 
-  return [...existing, ...newImages];
+  const all = [...existing, ...newImages];
+
+  if (all.length > 0 && !all.some((img) => img.isPrimary)) {
+    all[0] = { ...all[0], isPrimary: true };
+  }
+
+  return all;
 }
 
 export const createProduct = asyncHandler(
@@ -53,17 +60,37 @@ export const createProduct = asyncHandler(
     const slug =
       body.slug ?? slugify(body.name, { lower: true, strict: true });
 
+    if (body.categories?.length) {
+      const found = await CategoryModel.countDocuments({ _id: { $in: body.categories } });
+      if (found !== body.categories.length) {
+        throw new ApiError(400, "One or more categories do not exist");
+      }
+    }
+
     const uploadedFiles = Array.isArray(req.files)
       ? (req.files as Express.Multer.File[])
       : undefined;
     const images = await resolveProductImages(uploadedFiles, body.images);
 
-    const product = await ProductModel.create({
-      ...body,
-      slug,
-      createdBy: getActorId(req),
-      images: normalizeProductImages(images),
-    });
+    let product;
+    try {
+      product = await ProductModel.create({
+        ...body,
+        slug,
+        createdBy: getActorId(req),
+        images: normalizeProductImages(images),
+      });
+    } catch (err: unknown) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code: unknown }).code === 11000
+      ) {
+        throw new ApiError(409, "A product with that name, slug, or SKU already exists");
+      }
+      throw err;
+    }
 
     await syncInventoryRecord(
       product._id.toString(),
@@ -146,7 +173,7 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const [rawProducts, total, activePromotions] = await Promise.all([
     ProductModel.find(filter)
       .populate({ path: "categories", populate: { path: "parent", select: "name _id" } })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
@@ -193,6 +220,13 @@ export const updateProduct = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateProductDTO;
 
+    if (body.categories?.length) {
+      const found = await CategoryModel.countDocuments({ _id: { $in: body.categories } });
+      if (found !== body.categories.length) {
+        throw new ApiError(400, "One or more categories do not exist");
+      }
+    }
+
     const uploadedFiles = Array.isArray(req.files)
       ? (req.files as Express.Multer.File[])
       : undefined;
@@ -216,23 +250,47 @@ export const updateProduct = asyncHandler(
         : {}),
     };
 
-    const product = await ProductModel.findByIdAndUpdate(
-      req.params.id,
-      updatePayload,
-      {
-        new: true,
-      },
-    );
+    const session = await mongoose.startSession();
+
+    try {
+      await session.withTransaction(async () => {
+        let updated;
+        try {
+          updated = await ProductModel.findByIdAndUpdate(
+            req.params.id,
+            updatePayload,
+            { new: true, session },
+          );
+        } catch (err: unknown) {
+          if (
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err &&
+            (err as { code: unknown }).code === 11000
+          ) {
+            throw new ApiError(409, "A product with that SKU already exists");
+          }
+          throw err;
+        }
+
+        if (!updated) throw new ApiError(404, "Product not found");
+
+        await syncInventoryRecord(
+          updated._id.toString(),
+          updated.stockQty ?? 0,
+          updated.lowStockThreshold ?? 5,
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const product = await ProductModel.findById(req.params.id).lean();
 
     if (!product) {
       throw new ApiError(404, "Product not found");
     }
-
-    await syncInventoryRecord(
-      product._id.toString(),
-      product.stockQty ?? 0,
-      product.lowStockThreshold ?? 5,
-    );
 
     await logActivity({
       action: "AUTO_SYNC_INVENTORY",
@@ -265,19 +323,38 @@ export const updateProduct = asyncHandler(
 
 export const deleteProduct = asyncHandler(
   async (req: Request, res: Response) => {
-    const product = await ProductModel.findByIdAndDelete(req.params.id);
+    const product = await ProductModel.findById(req.params.id);
 
     if (!product) {
       throw new ApiError(404, "Product not found");
     }
 
-    await InventoryModel.deleteOne({ product: product._id });
+    const deleteSession = await mongoose.startSession();
+    try {
+      await deleteSession.withTransaction(async () => {
+        await ProductModel.findByIdAndDelete(product._id, {
+          session: deleteSession,
+        });
+        await Promise.all([
+          InventoryModel.deleteOne(
+            { product: product._id },
+            { session: deleteSession },
+          ),
+          ReviewModel.deleteMany(
+            { product: product._id },
+            { session: deleteSession },
+          ),
+        ]);
+      });
+    } finally {
+      await deleteSession.endSession();
+    }
 
     await logActivity({
       action: "AUTO_DELETE_INVENTORY",
       resource: "Inventory",
       resourceId: product._id.toString(),
-      description: `Inventory auto-deleted for product ${product.name}`,
+      description: `Inventory and reviews auto-deleted for product ${product.name}`,
       actorName: "system",
       actorRole: "system",
       metadata: { productId: product._id.toString() },

@@ -45,12 +45,20 @@ import {
 
 const communityRouter = Router();
 
-// Donations
+// Donations — static/specific routes must come before /:id
 communityRouter.get("/donations", asyncHandler(getDonations));
 communityRouter.get(
   "/donations/verify/:txRef",
   validateRequest(txRefSchema),
   asyncHandler(verifyDonationPayment),
+);
+communityRouter.all(
+  "/donations/paychangu/callback",
+  asyncHandler(handlePayChanguCallback),
+);
+communityRouter.post(
+  "/donations/paychangu/webhook",
+  asyncHandler(paychanguWebhook),
 );
 communityRouter.get(
   "/donations/:id",
@@ -66,14 +74,6 @@ communityRouter.put(
   "/donations/:id",
   validateRequest(updateDonationSchema),
   asyncHandler(updateDonation),
-);
-communityRouter.all(
-  "/donations/paychangu/callback",
-  asyncHandler(handlePayChanguCallback),
-);
-communityRouter.post(
-  "/donations/paychangu/webhook",
-  asyncHandler(paychanguWebhook),
 );
 
 // Affiliates

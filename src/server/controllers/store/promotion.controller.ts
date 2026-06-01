@@ -18,6 +18,7 @@ import type {
   UpdatePromotionDTO,
   ValidatePromotionDTO,
 } from "@/server/validations/store";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 
 export const createPromotion = asyncHandler(
   async (req: Request, res: Response) => {
@@ -65,7 +66,7 @@ export const getPromotions = asyncHandler(
       PromotionModel.find(filter)
         .populate("products")
         .populate("categories")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit),
       PromotionModel.countDocuments(filter),
@@ -141,7 +142,7 @@ export const updatePromotion = asyncHandler(
       resource: "Promotion",
       resourceId: promotion._id.toString(),
       description: `Promotion ${promotion.code} updated`,
-      metadata: body,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
       req,
     });
 

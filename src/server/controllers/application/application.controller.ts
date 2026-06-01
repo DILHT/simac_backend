@@ -130,6 +130,19 @@ export const createMusicApplication = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateMusicApplicationDTO;
 
+    if (!body.agreeToTerms) {
+      throw new ApiError(400, "You must agree to the terms and conditions");
+    }
+
+    const duplicate = await ApplicationModel.findOne({
+      email: body.email,
+      programType: "music",
+      status: { $in: ["pending", "under_review", "on_hold"] },
+    });
+    if (duplicate) {
+      throw new ApiError(409, "An active music application for this email already exists");
+    }
+
     const application = await ApplicationModel.create({
       programType: "music",
       status: "pending",
@@ -172,6 +185,19 @@ export const createMusicApplication = asyncHandler(
 export const createArtsCultureApplication = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as CreateArtsCultureApplicationDTO;
+
+    if (!body.agreeToTerms) {
+      throw new ApiError(400, "You must agree to the terms and conditions");
+    }
+
+    const duplicate = await ApplicationModel.findOne({
+      email: body.email,
+      programType: "arts_culture",
+      status: { $in: ["pending", "under_review", "on_hold"] },
+    });
+    if (duplicate) {
+      throw new ApiError(409, "An active arts & culture application for this email already exists");
+    }
 
     const application = await ApplicationModel.create({
       programType: "arts_culture",
@@ -274,17 +300,6 @@ export const approveApplication = asyncHandler(
       throw new ApiError(409, "Application has already been finalized");
     }
 
-    application.status = "approved";
-    application.reviewNotes =
-      body.reviewNotes === null
-        ? null
-        : (normalizeOptionalString(body.reviewNotes) ??
-          application.reviewNotes);
-    application.reviewedBy = new Types.ObjectId(getActorId(req));
-    application.reviewedAt = new Date();
-
-    await application.save();
-
     let createdUser = null;
 
     if (body.createStudentAccount) {
@@ -294,11 +309,23 @@ export const approveApplication = asyncHandler(
         email: application.email,
         phone: application.phone as string,
       });
+    }
 
+    application.status = "approved";
+    application.reviewNotes =
+      body.reviewNotes === null
+        ? null
+        : (normalizeOptionalString(body.reviewNotes) ??
+          application.reviewNotes);
+    application.reviewedBy = new Types.ObjectId(getActorId(req));
+    application.reviewedAt = new Date();
+
+    if (createdUser) {
       application.studentUserId = createdUser._id;
       application.accountCreatedAt = new Date();
-      await application.save();
     }
+
+    await application.save();
 
     await logActivity({
       action: "APPROVE_APPLICATION",

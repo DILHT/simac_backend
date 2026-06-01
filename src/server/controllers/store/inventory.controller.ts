@@ -10,6 +10,7 @@ import {
 } from "@/server/utils/store.utils";
 import { logActivity } from "../user/activity-log.controller";
 import type { UpdateInventoryDTO } from "@/server/validations/store";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 
 export const getInventory = asyncHandler(
   async (req: Request, res: Response) => {
@@ -18,7 +19,7 @@ export const getInventory = asyncHandler(
     const [inventory, total] = await Promise.all([
       InventoryModel.find()
         .populate("product")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit),
       InventoryModel.countDocuments(),
@@ -81,7 +82,8 @@ export const updateInventory = asyncHandler(
       resource: "Inventory",
       resourceId: inventory._id.toString(),
       description: `Inventory updated for product ${inventory.product.toString()}`,
-      metadata: body,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
+      req,
     });
 
     sendResponse(res, {

@@ -25,6 +25,7 @@ export async function syncInventoryRecord(
   productId: string,
   quantity: number,
   lowStockThreshold = 5,
+  session?: mongoose.ClientSession,
 ) {
   return InventoryModel.findOneAndUpdate(
     { product: productId },
@@ -38,6 +39,7 @@ export async function syncInventoryRecord(
       upsert: true,
       new: true,
       setDefaultsOnInsert: true,
+      ...(session ? { session } : {}),
     },
   );
 }
@@ -202,15 +204,6 @@ export async function placeOrder(input: CreateOrderDTO) {
 
   try {
     await session.withTransaction(async () => {
-      const inventories = await InventoryModel.find(
-        { product: { $in: productIds } },
-        null,
-        { session },
-      );
-      const inventoryMap = new Map(
-        inventories.map((inv) => [inv.product.toString(), inv]),
-      );
-
       let subtotal = 0;
       let discountAmount = 0;
       const orderItems: Array<{
@@ -227,21 +220,31 @@ export async function placeOrder(input: CreateOrderDTO) {
 
       for (const item of input.items) {
         const product = products.find((p) => p._id.toString() === item.product);
+        if (!product) throw new ApiError(400, "Product not found");
 
-        if (!product) {
-          throw new ApiError(400, "Product not found");
-        }
+        // Atomic check-and-deduct: fails if quantity < item.quantity, preventing overselling
+        const updatedInventory = await InventoryModel.findOneAndUpdate(
+          { product: product._id, quantity: { $gte: item.quantity } },
+          { $inc: { quantity: -item.quantity } },
+          { new: true, session },
+        );
 
-        const inventory = inventoryMap.get(product._id.toString());
-        const availableQty = inventory?.quantity ?? product.stockQty ?? 0;
-
-        if (availableQty < item.quantity) {
+        if (!updatedInventory) {
           throw new ApiError(400, `Insufficient stock for ${product.name}`);
         }
 
-        const categoryIds = (product.categories ?? []).map((cat) =>
-          cat.toString(),
+        const nextStatus = getInventoryStatus(
+          updatedInventory.quantity,
+          updatedInventory.lowStockThreshold ?? 5,
         );
+        await InventoryModel.findByIdAndUpdate(
+          updatedInventory._id,
+          { $set: { status: nextStatus } },
+          { session },
+        );
+        await syncProductStockQty(product._id.toString(), updatedInventory.quantity, session);
+
+        const categoryIds = (product.categories ?? []).map((cat) => cat.toString());
         const unitDiscount = calculateDiscount(
           product.price,
           promotion,
@@ -307,31 +310,6 @@ export async function placeOrder(input: CreateOrderDTO) {
         { session },
       );
       createdOrder = order;
-
-      for (const item of input.items) {
-        const product = products.find((p) => p._id.toString() === item.product);
-        if (!product) continue;
-
-        const inventory = inventoryMap.get(product._id.toString());
-        const nextQty = Math.max((inventory?.quantity ?? 0) - item.quantity, 0);
-        const nextStatus = getInventoryStatus(
-          nextQty,
-          inventory?.lowStockThreshold ?? 5,
-        );
-
-        await InventoryModel.findOneAndUpdate(
-          { product: product._id },
-          {
-            product: product._id,
-            quantity: nextQty,
-            lowStockThreshold: inventory?.lowStockThreshold ?? 5,
-            status: nextStatus,
-          },
-          { upsert: true, new: true, setDefaultsOnInsert: true, session },
-        );
-
-        await syncProductStockQty(product._id.toString(), nextQty, session);
-      }
 
       if (promotion) {
         await PromotionModel.findByIdAndUpdate(

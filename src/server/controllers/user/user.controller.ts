@@ -15,7 +15,7 @@ export const getUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
 
   const [users, total] = await Promise.all([
-    UserModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+    UserModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
     UserModel.countDocuments(),
   ]);
 
@@ -60,7 +60,7 @@ export const createUser = asyncHandler(
         `A user with this phone number: ${existingPhone.phone} already exists`,
       );
 
-    let avatar = body.avatar ?? null;
+    let avatar: string | null = null;
 
     if (req.file) {
       const result = await uploadToCloudinary(req.file.buffer, {
@@ -71,11 +71,19 @@ export const createUser = asyncHandler(
         ],
       });
       avatar = result.secure_url;
+    } else if (body.avatar) {
+      try {
+        const url = new URL(body.avatar);
+        if (url.protocol !== "https:") throw new Error();
+        avatar = body.avatar;
+      } catch {
+        throw new ApiError(400, "Avatar must be a valid HTTPS URL");
+      }
     }
 
     const user = await UserModel.create({ ...body, avatar });
 
-    logActivity({
+    await logActivity({
       action: "CREATE",
       resource: "USER",
       resourceId: user._id.toString(),
@@ -119,7 +127,7 @@ export const updateUser = asyncHandler(
 
     if (!user) throw new ApiError(404, "User not found");
 
-    logActivity({
+    await logActivity({
       action: "UPDATE",
       resource: "USER",
       resourceId: user._id.toString(),
@@ -140,7 +148,7 @@ export const deleteUser = asyncHandler(async (req, res) => {
 
   if (!user) throw new ApiError(404, "User not found");
 
-  logActivity({
+  await logActivity({
     action: "DELETE",
     resource: "USER",
     resourceId: user._id.toString(),

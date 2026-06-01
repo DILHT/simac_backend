@@ -11,24 +11,28 @@ async function expirePromotions() {
   );
 
   if (result.modifiedCount > 0) {
-    await logActivity({
-      action: "AUTO_EXPIRE_PROMOTIONS",
+    console.log(
+      `[expire-promotions] Expired ${result.modifiedCount} promotion(s)`,
+    );
+
+    logActivity({
+      action: "AUTO_EXPIRE_PROMOTIONS", 
       resource: "Promotion",
       resourceId: "system",
       description: `Auto-expired ${result.modifiedCount} promotion(s)`,
       actorName: "system",
       actorRole: "system",
       metadata: { expiredCount: result.modifiedCount },
+    }).catch((err) => {
+      console.error("[expire-promotions] Failed to log activity:", err);
     });
-
-    console.log(
-      `[expire-promotions] Expired ${result.modifiedCount} promotion(s)`,
-    );
   }
 }
 
 export async function startExpirePromotionsJob(): Promise<ScheduledTask> {
-  await expirePromotions();
+  expirePromotions().catch((err) => {
+    console.error("[expire-promotions] Startup run failed:", err);
+  });
 
   const task = cron.schedule(
     "0 * * * *",
@@ -36,7 +40,7 @@ export async function startExpirePromotionsJob(): Promise<ScheduledTask> {
       try {
         await expirePromotions();
       } catch (err) {
-        console.error("[expire-promotions] Error:", err);
+        console.error("[expire-promotions] Scheduled run failed:", err);
       }
     },
     { noOverlap: true },

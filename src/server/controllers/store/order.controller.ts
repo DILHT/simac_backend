@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { randomUUID } from "crypto";
+import mongoose from "mongoose";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -11,6 +12,7 @@ import {
   placeOrder,
   syncProductStockQty,
 } from "@/server/utils/store.utils";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 import { env } from "@/config/env";
 import type {
   CreateOrderDTO,
@@ -88,7 +90,7 @@ export const getOrders = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
 
   const [orders, total] = await Promise.all([
-    OrderModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+    OrderModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
     OrderModel.countDocuments(),
   ]);
 
@@ -149,19 +151,36 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
       }
       order.cancelledAt = new Date();
 
-      for (const item of order.items) {
-        const inventory = await InventoryModel.findOne({ product: item.product });
-        const nextQty = (inventory?.quantity ?? 0) + item.quantity;
-        const nextStatus = getInventoryStatus(
-          nextQty,
-          inventory?.lowStockThreshold ?? 5,
-        );
-        await InventoryModel.findOneAndUpdate(
-          { product: item.product },
-          { quantity: nextQty, status: nextStatus },
-          { new: true },
-        );
-        await syncProductStockQty(item.product.toString(), nextQty);
+
+      if (body.paymentReference !== undefined) order.paymentReference = body.paymentReference;
+      if (body.notes !== undefined) order.notes = body.notes;
+      if (body.cancelledReason !== undefined) order.cancelledReason = body.cancelledReason;
+
+      const restoreSession = await mongoose.startSession();
+      try {
+        await restoreSession.withTransaction(async () => {
+          for (const item of order.items) {
+            const inventory = await InventoryModel.findOne(
+              { product: item.product },
+              null,
+              { session: restoreSession },
+            );
+            const nextQty = (inventory?.quantity ?? 0) + item.quantity;
+            const nextStatus = getInventoryStatus(
+              nextQty,
+              inventory?.lowStockThreshold ?? 5,
+            );
+            await InventoryModel.findOneAndUpdate(
+              { product: item.product },
+              { quantity: nextQty, status: nextStatus },
+              { new: true, session: restoreSession },
+            );
+            await syncProductStockQty(item.product.toString(), nextQty, restoreSession);
+          }
+          await order.save({ session: restoreSession });
+        });
+      } finally {
+        await restoreSession.endSession();
       }
 
       await logActivity({
@@ -173,6 +192,24 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
         actorRole: "system",
         metadata: { orderId: order._id.toString(), itemCount: order.items.length },
       });
+
+      // Already committed inside the transaction — skip the standalone save below.
+      return void await Promise.all([
+        logActivity({
+          action: "UPDATE_ORDER",
+          resource: "Order",
+          resourceId: order._id.toString(),
+          description: `Order ${order.orderNumber} updated`,
+          metadata: sanitizeMetadata(body as Record<string, unknown>),
+          req,
+        }),
+      ]).then(() =>
+        sendResponse(res, {
+          statusCode: 200,
+          message: "Order updated successfully",
+          data: order,
+        }),
+      );
     }
   }
 
@@ -195,7 +232,7 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
     resource: "Order",
     resourceId: order._id.toString(),
     description: `Order ${order.orderNumber} updated`,
-    metadata: body,
+    metadata: sanitizeMetadata(body as Record<string, unknown>),
   });
 
   sendResponse(res, {

@@ -43,18 +43,8 @@ export const updateAffiliateSchema = z.object({
     description: z.string().trim().min(1).optional(),
     collaboration: z.string().trim().min(1).optional(),
     tags: z.array(z.string().trim()).optional(),
-    website: z
-      .string()
-      .trim()
-      .url("Website must be a valid URL")
-      .optional()
-      .nullable(),
-    email: z
-      .string()
-      .trim()
-      .email("Valid email is required")
-      .optional()
-      .nullable(),
+    website: z.url("Website must be a valid URL").optional().nullable(),
+    email: z.email("Valid email is required").optional().nullable(),
     status: z.enum(["active", "on_hold", "stopped", "archived"]).optional(),
     agreementSummary: z.string().trim().optional().nullable(),
     responsibilities: z.string().trim().optional().nullable(),

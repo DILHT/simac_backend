@@ -4,6 +4,7 @@ import {
   ProductModel,
   PromotionModel,
   ReviewModel,
+  StoreConfigModel,
 } from "@/server/models/store";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -49,8 +50,19 @@ export async function syncProductRatingStats(productId: string) {
     avgRating: number;
     totalReviews: number;
   }>([
-    { $match: { product: new mongoose.Types.ObjectId(productId), isActive: true } },
-    { $group: { _id: null, avgRating: { $avg: "$rating" }, totalReviews: { $sum: 1 } } },
+    {
+      $match: {
+        product: new mongoose.Types.ObjectId(productId),
+        isActive: true,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        avgRating: { $avg: "$rating" },
+        totalReviews: { $sum: 1 },
+      },
+    },
   ]);
 
   await ProductModel.findByIdAndUpdate(productId, {
@@ -97,7 +109,12 @@ export function applyPromotionPricing(
   let bestPromotion: ActivePromotion | null = null;
 
   for (const promotion of promotions) {
-    const discount = calculateDiscount(product.price, promotion, productId, categoryIds);
+    const discount = calculateDiscount(
+      product.price,
+      promotion,
+      productId,
+      categoryIds,
+    );
     if (discount > bestDiscount) {
       bestDiscount = discount;
       bestPromotion = promotion;
@@ -107,7 +124,8 @@ export function applyPromotionPricing(
   if (!bestPromotion || bestDiscount === 0) return null;
 
   return {
-    salePrice: Math.round(Math.max(product.price - bestDiscount, 0) * 100) / 100,
+    salePrice:
+      Math.round(Math.max(product.price - bestDiscount, 0) * 100) / 100,
     appliedPromotion: {
       title: bestPromotion.title,
       code: bestPromotion.code,
@@ -199,6 +217,24 @@ export async function placeOrder(input: CreateOrderDTO) {
     throw new ApiError(400, "Promotion code is invalid or has expired");
   }
 
+  // Read shipping config OUTSIDE the transaction. Upserting the singleton
+  // inside the order transaction makes every order contend on the same
+  // document and forces needless WriteConflict retries; this is a plain read.
+  // Fall back to sane defaults if config is missing or holds bad values.
+  const cfg = await StoreConfigModel.findById("singleton").lean();
+  const freeThreshold =
+    typeof cfg?.freeShippingThreshold === "number" &&
+    Number.isFinite(cfg.freeShippingThreshold) &&
+    cfg.freeShippingThreshold >= 0
+      ? cfg.freeShippingThreshold
+      : 450000;
+  const standardFee =
+    typeof cfg?.standardDeliveryFee === "number" &&
+    Number.isFinite(cfg.standardDeliveryFee) &&
+    cfg.standardDeliveryFee >= 0
+      ? cfg.standardDeliveryFee
+      : 15000;
+
   const session = await mongoose.startSession();
   let createdOrder: InstanceType<typeof OrderModel> | undefined;
 
@@ -242,9 +278,15 @@ export async function placeOrder(input: CreateOrderDTO) {
           { $set: { status: nextStatus } },
           { session },
         );
-        await syncProductStockQty(product._id.toString(), updatedInventory.quantity, session);
+        await syncProductStockQty(
+          product._id.toString(),
+          updatedInventory.quantity,
+          session,
+        );
 
-        const categoryIds = (product.categories ?? []).map((cat) => cat.toString());
+        const categoryIds = (product.categories ?? []).map((cat) =>
+          cat.toString(),
+        );
         const unitDiscount = calculateDiscount(
           product.price,
           promotion,
@@ -282,8 +324,11 @@ export async function placeOrder(input: CreateOrderDTO) {
         );
       }
 
-      // TODO: calculate real delivery fee and apply free_shipping promotions against it
-      const deliveryFee = 0;
+      const isFreeShipping =
+        standardFee === 0 ||
+        promotion?.type === "free_shipping" ||
+        (freeThreshold > 0 && subtotal - discountAmount >= freeThreshold);
+      const deliveryFee = isFreeShipping ? 0 : standardFee;
       const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
 
       const [order] = await OrderModel.create(

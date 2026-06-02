@@ -19,6 +19,7 @@ export interface SeedCategory {
   name: string;
   description: string;
   isActive: boolean;
+  isSystem?: boolean;
   parentName: string | null;
 }
 
@@ -50,12 +51,14 @@ export const categoriesData: SeedCategory[] = [
     name: "Instruments",
     description: "All musical instruments — string, wind, percussion, keyboard and traditional.",
     isActive: true,
+    isSystem: true,
     parentName: null,
   },
   {
     name: "Accessories",
     description: "Everything you need to support your instrument and performance.",
     isActive: true,
+    isSystem: true,
     parentName: null,
   },
 

@@ -1,4 +1,8 @@
 import { Router } from "express";
+import {
+  getStoreConfig,
+  updateStoreConfig,
+} from "../controllers/store/storeConfig.controller";
 import { asyncHandler } from "../utils/asyncHandler";
 import { validateRequest } from "../middleware/validate-request";
 import {
@@ -216,5 +220,9 @@ storeRouter.put(
   validateRequest(updateOrderSchema),
   asyncHandler(updateOrder),
 );
+
+// Store config (singleton)
+storeRouter.get("/config", asyncHandler(getStoreConfig));
+storeRouter.put("/config", asyncHandler(updateStoreConfig));
 
 export default storeRouter;

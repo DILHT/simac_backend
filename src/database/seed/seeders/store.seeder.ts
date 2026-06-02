@@ -1,10 +1,19 @@
-import { CategoryModel, InventoryModel, ProductModel } from "@/server/models/store";
+import {
+  CategoryModel,
+  InventoryModel,
+  ProductModel,
+} from "@/server/models/store";
 import { getInventoryStatus } from "@/server/utils/store.utils";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
 import { categoriesData, productsData } from "../data/store.data";
 
 const toSlug = (name: string) =>
-  name.toLowerCase().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").trim();
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .trim();
 
 export async function seedStore(): Promise<void> {
   // ── 1. Top-level categories (no parent) ─────────────────────────────────────
@@ -13,7 +22,16 @@ export async function seedStore(): Promise<void> {
     topLevel.map((c) => ({
       updateOne: {
         filter: { slug: toSlug(c.name) },
-        update: { $set: { name: c.name, slug: toSlug(c.name), description: c.description, isActive: c.isActive, parent: null } },
+        update: {
+          $set: {
+            name: c.name,
+            slug: toSlug(c.name),
+            description: c.description,
+            isActive: c.isActive,
+            isSystem: c.isSystem ?? false,
+            parent: null,
+          },
+        },
         upsert: true,
       },
     })),
@@ -23,7 +41,10 @@ export async function seedStore(): Promise<void> {
 
   // Build name → _id map (all categories so far)
   const allSeededNames = categoriesData.map((c) => c.name);
-  let existing = await CategoryModel.find({ name: { $in: allSeededNames } }, { name: 1 }).lean();
+  let existing = await CategoryModel.find(
+    { name: { $in: allSeededNames } },
+    { name: 1 },
+  ).lean();
   const catMap = new Map(existing.map((c) => [c.name, c._id]));
 
   // ── 2. Sub-categories (with parent reference) ────────────────────────────────
@@ -34,7 +55,15 @@ export async function seedStore(): Promise<void> {
       return {
         updateOne: {
           filter: { slug: toSlug(c.name) },
-          update: { $set: { name: c.name, slug: toSlug(c.name), description: c.description, isActive: c.isActive, parent: parentId } },
+          update: {
+            $set: {
+              name: c.name,
+              slug: toSlug(c.name),
+              description: c.description,
+              isActive: c.isActive,
+              parent: parentId,
+            },
+          },
           upsert: true,
         },
       };
@@ -44,7 +73,10 @@ export async function seedStore(): Promise<void> {
   console.log(`  ✔ Sub-categories — ${subLevel.length} upserted`);
 
   // Refresh map to include sub-categories
-  existing = await CategoryModel.find({ name: { $in: allSeededNames } }, { name: 1 }).lean();
+  existing = await CategoryModel.find(
+    { name: { $in: allSeededNames } },
+    { name: 1 },
+  ).lean();
   existing.forEach((c) => catMap.set(c.name, c._id));
 
   // ── 3. Products + Inventory ────────────────────────────────────────────────
@@ -58,7 +90,9 @@ export async function seedStore(): Promise<void> {
       .filter((id): id is NonNullable<typeof id> => id !== undefined);
 
     if (resolvedCategories.length === 0) {
-      skipped.push(`${p.name} (no matching categories: ${p.categoryNames.join(", ")})`);
+      skipped.push(
+        `${p.name} (no matching categories: ${p.categoryNames.join(", ")})`,
+      );
       continue;
     }
 
@@ -114,12 +148,13 @@ export async function seedStore(): Promise<void> {
     skipped.forEach((s) => console.warn(`    — ${s}`));
   }
 
-  // Print category tree for visual confirmation
   const tree = categoriesData
     .filter((c) => c.parentName === null)
     .map((top) => {
       const children = categoriesData.filter((c) => c.parentName === top.name);
-      const childStr = children.length ? `\n      ${children.map((c) => `└─ ${c.name}`).join("\n      ")}` : "";
+      const childStr = children.length
+        ? `\n      ${children.map((c) => `└─ ${c.name}`).join("\n      ")}`
+        : "";
       return `  ${top.name}${childStr}`;
     })
     .join("\n");
@@ -131,7 +166,12 @@ export async function seedStore(): Promise<void> {
     description: "Seeded store category hierarchy and products",
     actorName: "SYSTEM",
     actorRole: "SYSTEM",
-    metadata: { topLevel: topLevel.length, subCategories: subLevel.length, products: productsUpserted, skipped: skipped.length },
+    metadata: {
+      topLevel: topLevel.length,
+      subCategories: subLevel.length,
+      products: productsUpserted,
+      skipped: skipped.length,
+    },
   });
 }
 
@@ -141,5 +181,7 @@ export async function clearStore(): Promise<void> {
     ProductModel.deleteMany({}),
     InventoryModel.deleteMany({}),
   ]);
-  console.log(`  🗑  Cleared — categories: ${cats.deletedCount}, products: ${prods.deletedCount}, inventory: ${inv.deletedCount}`);
+  console.log(
+    `  🗑  Cleared — categories: ${cats.deletedCount}, products: ${prods.deletedCount}, inventory: ${inv.deletedCount}`,
+  );
 }

@@ -26,6 +26,10 @@ const CategorySchema = new Schema(
       default: null,
       index: true,
     },
+    isSystem: {
+      type: Boolean,
+      default: false,
+    },
     isActive: {
       type: Boolean,
       default: true,

@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import { randomUUID } from "crypto";
+import mongoose from "mongoose";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -10,6 +12,8 @@ import {
   placeOrder,
   syncProductStockQty,
 } from "@/server/utils/store.utils";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
+import { env } from "@/config/env";
 import type {
   CreateOrderDTO,
   UpdateOrderDTO,
@@ -19,10 +23,67 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
   const body = req.body as CreateOrderDTO;
   const order = await placeOrder(body);
 
+  const txRef = `SIMAC-ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  order.txRef = txRef;
+  await order.save();
+
+  const nameParts = order.customerName.split(" ");
+  const firstName = nameParts[0] ?? order.customerName;
+  const lastName = nameParts.slice(1).join(" ") || firstName;
+
+  let paychanguJson: {
+    status?: string;
+    data?: { checkout_url?: string; link?: string };
+  };
+  try {
+    const paychanguRes = await fetch("https://api.paychangu.com/payment", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.PAYCHANGU_SECRET_KEY ?? ""}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        amount: order.totalAmount,
+        currency: "MWK",
+        tx_ref: txRef,
+        first_name: firstName,
+        last_name: lastName,
+        email: order.customerEmail,
+        callback_url: `${env.FRONTEND_URL}/store/orders/return`,
+        return_url: `${env.FRONTEND_URL}/store/orders/return`,
+        meta: { orderId: order._id.toString() },
+        customization: {
+          title: "SIMAC Store Order",
+          description: order.orderNumber,
+        },
+      }),
+    });
+    paychanguJson = (await paychanguRes.json()) as typeof paychanguJson;
+  } catch {
+    throw new ApiError(
+      502,
+      `Order ${order.orderNumber} was placed but payment initiation failed. Please contact support.`,
+    );
+  }
+
+  const checkoutUrl =
+    paychanguJson?.data?.checkout_url ?? paychanguJson?.data?.link ?? null;
+
+  if (!checkoutUrl) {
+    throw new ApiError(
+      502,
+      `Order ${order.orderNumber} was placed but payment gateway did not return a checkout URL. Please contact support.`,
+    );
+  }
+
+  order.checkoutUrl = checkoutUrl;
+  await order.save();
+
   sendResponse(res, {
     statusCode: 201,
     message: "Order created successfully",
-    data: order,
+    data: { order, checkoutUrl },
   });
 });
 
@@ -30,7 +91,7 @@ export const getOrders = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
 
   const [orders, total] = await Promise.all([
-    OrderModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+    OrderModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
     OrderModel.countDocuments(),
   ]);
 
@@ -91,19 +152,41 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
       }
       order.cancelledAt = new Date();
 
-      for (const item of order.items) {
-        const inventory = await InventoryModel.findOne({ product: item.product });
-        const nextQty = (inventory?.quantity ?? 0) + item.quantity;
-        const nextStatus = getInventoryStatus(
-          nextQty,
-          inventory?.lowStockThreshold ?? 5,
-        );
-        await InventoryModel.findOneAndUpdate(
-          { product: item.product },
-          { quantity: nextQty, status: nextStatus },
-          { new: true },
-        );
-        await syncProductStockQty(item.product.toString(), nextQty);
+      if (body.paymentReference !== undefined)
+        order.paymentReference = body.paymentReference;
+      if (body.notes !== undefined) order.notes = body.notes;
+      if (body.cancelledReason !== undefined)
+        order.cancelledReason = body.cancelledReason;
+
+      const restoreSession = await mongoose.startSession();
+      try {
+        await restoreSession.withTransaction(async () => {
+          for (const item of order.items) {
+            const inventory = await InventoryModel.findOne(
+              { product: item.product },
+              null,
+              { session: restoreSession },
+            );
+            const nextQty = (inventory?.quantity ?? 0) + item.quantity;
+            const nextStatus = getInventoryStatus(
+              nextQty,
+              inventory?.lowStockThreshold ?? 5,
+            );
+            await InventoryModel.findOneAndUpdate(
+              { product: item.product },
+              { quantity: nextQty, status: nextStatus },
+              { new: true, session: restoreSession },
+            );
+            await syncProductStockQty(
+              item.product.toString(),
+              nextQty,
+              restoreSession,
+            );
+          }
+          await order.save({ session: restoreSession });
+        });
+      } finally {
+        await restoreSession.endSession();
       }
 
       await logActivity({
@@ -113,8 +196,29 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
         description: `Inventory auto-restored for cancelled order ${order.orderNumber}`,
         actorName: "system",
         actorRole: "system",
-        metadata: { orderId: order._id.toString(), itemCount: order.items.length },
+        metadata: {
+          orderId: order._id.toString(),
+          itemCount: order.items.length,
+        },
       });
+
+      // Already committed inside the transaction — skip the standalone save below.
+      return void (await Promise.all([
+        logActivity({
+          action: "UPDATE_ORDER",
+          resource: "Order",
+          resourceId: order._id.toString(),
+          description: `Order ${order.orderNumber} updated`,
+          metadata: sanitizeMetadata(body as Record<string, unknown>),
+          req,
+        }),
+      ]).then(() =>
+        sendResponse(res, {
+          statusCode: 200,
+          message: "Order updated successfully",
+          data: order,
+        }),
+      ));
     }
   }
 
@@ -137,7 +241,7 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
     resource: "Order",
     resourceId: order._id.toString(),
     description: `Order ${order.orderNumber} updated`,
-    metadata: body,
+    metadata: sanitizeMetadata(body as Record<string, unknown>),
   });
 
   sendResponse(res, {
@@ -146,3 +250,75 @@ export const updateOrder = asyncHandler(async (req: Request, res: Response) => {
     data: order,
   });
 });
+
+export const verifyOrderPayment = asyncHandler(
+  async (req: Request, res: Response) => {
+    const { txRef } = req.params;
+    const order = await OrderModel.findOne({ txRef });
+    if (!order) throw new ApiError(404, "Order not found");
+
+    if (order.paymentStatus === "paid") {
+      return sendResponse(res, {
+        statusCode: 200,
+        message: "Payment already confirmed",
+        data: order,
+      });
+    }
+
+    // Verify with PayChangu
+    const verifyRes = await fetch(
+      `https://api.paychangu.com/verify-payment/${txRef}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.PAYCHANGU_SECRET_KEY ?? ""}`,
+          Accept: "application/json",
+        },
+      },
+    );
+
+    const json = (await verifyRes.json()) as {
+      status?: string;
+      data?: {
+        status?: string;
+        reference?: string;
+        amount?: number | string;
+        currency?: string;
+      };
+    };
+
+    if (
+      !verifyRes.ok ||
+      !["success", "successful"].includes(json.status?.toLowerCase() ?? "")
+    ) {
+      throw new ApiError(502, "Failed to verify payment with PayChangu");
+    }
+
+    const data = json.data;
+    const paymentSucceeded = ["success", "successful"].includes(
+      data?.status?.toLowerCase() ?? "",
+    );
+
+    if (paymentSucceeded) {
+      order.paymentStatus = "paid";
+      order.paidAt = new Date();
+      order.verifiedAt = new Date();
+      order.paychanguReference = data?.reference ?? null;
+      await order.save();
+
+      await logActivity({
+        action: "ORDER_PAYMENT_CONFIRMED",
+        resource: "Order",
+        resourceId: order._id.toString(),
+        description: `Order ${order.orderNumber} payment confirmed`,
+        metadata: { txRef },
+        req,
+      });
+    }
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: paymentSucceeded ? "Payment confirmed" : "Payment not confirmed",
+      data: order,
+    });
+  },
+);

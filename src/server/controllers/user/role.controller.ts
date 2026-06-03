@@ -6,6 +6,7 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
 import type { CreateRoleDTO, UpdateRoleDTO } from "@/server/validations/user";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 
 export const createRole = asyncHandler(async (req: Request, res: Response) => {
   const body = req.body as CreateRoleDTO;
@@ -42,7 +43,7 @@ export const getRoles = asyncHandler(async (req: Request, res: Response) => {
   const [roles, total] = await Promise.all([
     RoleModel.find()
       .populate("permissions")
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit),
     RoleModel.countDocuments(),
@@ -88,6 +89,7 @@ export const updateRole = asyncHandler(async (req: Request, res: Response) => {
 
   const role = await RoleModel.findByIdAndUpdate(req.params.id, body, {
     new: true,
+    runValidators: true,
   });
 
   if (!role) {
@@ -99,7 +101,7 @@ export const updateRole = asyncHandler(async (req: Request, res: Response) => {
     resource: "Role",
     resourceId: role._id.toString(),
     description: `Role ${role.name} updated`,
-    metadata: body,
+    metadata: sanitizeMetadata(body as Record<string, unknown>),
   });
 
   sendResponse(res, {
@@ -121,6 +123,7 @@ export const deleteRole = asyncHandler(async (req: Request, res: Response) => {
     resource: "Role",
     resourceId: role._id.toString(),
     description: `Role ${role.name} deleted`,
+    req,
   });
 
   sendResponse(res, {

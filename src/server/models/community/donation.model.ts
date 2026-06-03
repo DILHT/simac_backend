@@ -17,8 +17,9 @@ const DonationSchema = new Schema(
 
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
+      required: false,
       trim: true,
+      default: null,
     },
 
     currency: {
@@ -81,6 +82,35 @@ const DonationSchema = new Schema(
     },
 
     paychanguReference: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    // Card payment details (masked — from PayChangu verify response)
+    cardNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    cardExpiry: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    // Bank transfer details (from PayChangu webhook)
+    payerBank: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    payerAccountNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    payerAccountName: {
       type: String,
       trim: true,
       default: null,

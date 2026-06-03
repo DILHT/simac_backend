@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { PermissionModel } from "@/server/models/user/permission.model";
+import { RoleModel } from "@/server/models/user/role.model";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -9,6 +10,7 @@ import type {
   CreatePermissionDTO,
   UpdatePermissionDTO,
 } from "@/server/validations/user";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
 
 export const createPermission = asyncHandler(
   async (req: Request, res: Response) => {
@@ -48,7 +50,7 @@ export const getPermissions = asyncHandler(
     const { page, limit, skip } = getPagination(req.query);
 
     const [permissions, total] = await Promise.all([
-      PermissionModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      PermissionModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
       PermissionModel.countDocuments(),
     ]);
 
@@ -98,6 +100,7 @@ export const updatePermission = asyncHandler(
       body,
       {
         new: true,
+        runValidators: true,
       },
     );
 
@@ -110,7 +113,7 @@ export const updatePermission = asyncHandler(
       resource: "Permission",
       resourceId: permission._id.toString(),
       description: `Permission ${permission.key} updated`,
-      metadata: body,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
     });
 
     sendResponse(res, {
@@ -123,17 +126,25 @@ export const updatePermission = asyncHandler(
 
 export const deletePermission = asyncHandler(
   async (req: Request, res: Response) => {
-    const permission = await PermissionModel.findByIdAndDelete(req.params.id);
+    const permission = await PermissionModel.findById(req.params.id);
 
     if (!permission) {
       throw new ApiError(404, "Permission not found");
     }
+
+    await PermissionModel.findByIdAndDelete(permission._id);
+
+    await RoleModel.updateMany(
+      { permissions: permission._id },
+      { $pull: { permissions: permission._id } },
+    );
 
     await logActivity({
       action: "DELETE_PERMISSION",
       resource: "Permission",
       resourceId: permission._id.toString(),
       description: `Permission ${permission.key} deleted`,
+      req,
     });
 
     sendResponse(res, {

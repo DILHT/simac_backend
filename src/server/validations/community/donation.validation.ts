@@ -4,11 +4,11 @@ export const createDonationSchema = z.object({
   body: z.object({
     fullName: z.string().trim().min(1, "Full name is required"),
     email: z.email("Valid email is required"),
-    phone: z.string().trim().min(1, "Phone number is required"),
+    phone: z.string().trim().optional().nullable(),
     currency: z.string().trim().min(1, "Currency is required"),
     amount: z.number().positive("Donation amount must be greater than 0"),
-    purpose: z.string().trim().optional().nullable(),
-    notes: z.string().trim().optional().nullable(),
+    purpose: z.string().trim().max(500, "Purpose cannot exceed 500 characters").optional().nullable(),
+    notes: z.string().trim().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
   }),
 });
 
@@ -17,7 +17,7 @@ export const updateDonationSchema = z.object({
     status: z
       .enum(["pending", "confirmed", "failed", "rejected", "refunded"])
       .optional(),
-    notes: z.string().trim().optional().nullable(),
+    notes: z.string().trim().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
   }),
   params: z.object({
     id: z.string().trim().min(1, "Donation id is required"),

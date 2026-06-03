@@ -4,6 +4,7 @@ import {
   ProductModel,
   PromotionModel,
   ReviewModel,
+  StoreConfigModel,
 } from "@/server/models/store";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -25,6 +26,7 @@ export async function syncInventoryRecord(
   productId: string,
   quantity: number,
   lowStockThreshold = 5,
+  session?: mongoose.ClientSession,
 ) {
   return InventoryModel.findOneAndUpdate(
     { product: productId },
@@ -38,6 +40,7 @@ export async function syncInventoryRecord(
       upsert: true,
       new: true,
       setDefaultsOnInsert: true,
+      ...(session ? { session } : {}),
     },
   );
 }
@@ -47,8 +50,19 @@ export async function syncProductRatingStats(productId: string) {
     avgRating: number;
     totalReviews: number;
   }>([
-    { $match: { product: new mongoose.Types.ObjectId(productId), isActive: true } },
-    { $group: { _id: null, avgRating: { $avg: "$rating" }, totalReviews: { $sum: 1 } } },
+    {
+      $match: {
+        product: new mongoose.Types.ObjectId(productId),
+        isActive: true,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        avgRating: { $avg: "$rating" },
+        totalReviews: { $sum: 1 },
+      },
+    },
   ]);
 
   await ProductModel.findByIdAndUpdate(productId, {
@@ -95,7 +109,12 @@ export function applyPromotionPricing(
   let bestPromotion: ActivePromotion | null = null;
 
   for (const promotion of promotions) {
-    const discount = calculateDiscount(product.price, promotion, productId, categoryIds);
+    const discount = calculateDiscount(
+      product.price,
+      promotion,
+      productId,
+      categoryIds,
+    );
     if (discount > bestDiscount) {
       bestDiscount = discount;
       bestPromotion = promotion;
@@ -105,7 +124,8 @@ export function applyPromotionPricing(
   if (!bestPromotion || bestDiscount === 0) return null;
 
   return {
-    salePrice: Math.round(Math.max(product.price - bestDiscount, 0) * 100) / 100,
+    salePrice:
+      Math.round(Math.max(product.price - bestDiscount, 0) * 100) / 100,
     appliedPromotion: {
       title: bestPromotion.title,
       code: bestPromotion.code,
@@ -197,20 +217,29 @@ export async function placeOrder(input: CreateOrderDTO) {
     throw new ApiError(400, "Promotion code is invalid or has expired");
   }
 
+  // Read shipping config OUTSIDE the transaction. Upserting the singleton
+  // inside the order transaction makes every order contend on the same
+  // document and forces needless WriteConflict retries; this is a plain read.
+  // Fall back to sane defaults if config is missing or holds bad values.
+  const cfg = await StoreConfigModel.findById("singleton").lean();
+  const freeThreshold =
+    typeof cfg?.freeShippingThreshold === "number" &&
+    Number.isFinite(cfg.freeShippingThreshold) &&
+    cfg.freeShippingThreshold >= 0
+      ? cfg.freeShippingThreshold
+      : 450000;
+  const standardFee =
+    typeof cfg?.standardDeliveryFee === "number" &&
+    Number.isFinite(cfg.standardDeliveryFee) &&
+    cfg.standardDeliveryFee >= 0
+      ? cfg.standardDeliveryFee
+      : 15000;
+
   const session = await mongoose.startSession();
   let createdOrder: InstanceType<typeof OrderModel> | undefined;
 
   try {
     await session.withTransaction(async () => {
-      const inventories = await InventoryModel.find(
-        { product: { $in: productIds } },
-        null,
-        { session },
-      );
-      const inventoryMap = new Map(
-        inventories.map((inv) => [inv.product.toString(), inv]),
-      );
-
       let subtotal = 0;
       let discountAmount = 0;
       const orderItems: Array<{
@@ -227,17 +256,33 @@ export async function placeOrder(input: CreateOrderDTO) {
 
       for (const item of input.items) {
         const product = products.find((p) => p._id.toString() === item.product);
+        if (!product) throw new ApiError(400, "Product not found");
 
-        if (!product) {
-          throw new ApiError(400, "Product not found");
-        }
+        // Atomic check-and-deduct: fails if quantity < item.quantity, preventing overselling
+        const updatedInventory = await InventoryModel.findOneAndUpdate(
+          { product: product._id, quantity: { $gte: item.quantity } },
+          { $inc: { quantity: -item.quantity } },
+          { new: true, session },
+        );
 
-        const inventory = inventoryMap.get(product._id.toString());
-        const availableQty = inventory?.quantity ?? product.stockQty ?? 0;
-
-        if (availableQty < item.quantity) {
+        if (!updatedInventory) {
           throw new ApiError(400, `Insufficient stock for ${product.name}`);
         }
+
+        const nextStatus = getInventoryStatus(
+          updatedInventory.quantity,
+          updatedInventory.lowStockThreshold ?? 5,
+        );
+        await InventoryModel.findByIdAndUpdate(
+          updatedInventory._id,
+          { $set: { status: nextStatus } },
+          { session },
+        );
+        await syncProductStockQty(
+          product._id.toString(),
+          updatedInventory.quantity,
+          session,
+        );
 
         const categoryIds = (product.categories ?? []).map((cat) =>
           cat.toString(),
@@ -279,8 +324,11 @@ export async function placeOrder(input: CreateOrderDTO) {
         );
       }
 
-      // TODO: calculate real delivery fee and apply free_shipping promotions against it
-      const deliveryFee = 0;
+      const isFreeShipping =
+        standardFee === 0 ||
+        promotion?.type === "free_shipping" ||
+        (freeThreshold > 0 && subtotal - discountAmount >= freeThreshold);
+      const deliveryFee = isFreeShipping ? 0 : standardFee;
       const totalAmount = Math.max(subtotal - discountAmount + deliveryFee, 0);
 
       const [order] = await OrderModel.create(
@@ -296,7 +344,7 @@ export async function placeOrder(input: CreateOrderDTO) {
             discountAmount,
             deliveryFee,
             totalAmount,
-            currency: "USD",
+            currency: "MWK",
             promotionCode: input.promotionCode ?? null,
             paymentStatus: "pending",
             orderStatus: "pending",
@@ -307,31 +355,6 @@ export async function placeOrder(input: CreateOrderDTO) {
         { session },
       );
       createdOrder = order;
-
-      for (const item of input.items) {
-        const product = products.find((p) => p._id.toString() === item.product);
-        if (!product) continue;
-
-        const inventory = inventoryMap.get(product._id.toString());
-        const nextQty = Math.max((inventory?.quantity ?? 0) - item.quantity, 0);
-        const nextStatus = getInventoryStatus(
-          nextQty,
-          inventory?.lowStockThreshold ?? 5,
-        );
-
-        await InventoryModel.findOneAndUpdate(
-          { product: product._id },
-          {
-            product: product._id,
-            quantity: nextQty,
-            lowStockThreshold: inventory?.lowStockThreshold ?? 5,
-            status: nextStatus,
-          },
-          { upsert: true, new: true, setDefaultsOnInsert: true, session },
-        );
-
-        await syncProductStockQty(product._id.toString(), nextQty, session);
-      }
 
       if (promotion) {
         await PromotionModel.findByIdAndUpdate(

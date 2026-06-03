@@ -7,7 +7,12 @@ import { UserModel } from "@/server/models/user";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { syncProductRatingStats } from "@/server/utils/store.utils";
 import { logActivity } from "../user/activity-log.controller";
-import type { CreateReviewDTO, UpdateReviewDTO } from "@/server/validations/store";
+import type {
+  CreateReviewDTO,
+  UpdateReviewDTO,
+} from "@/server/validations/store";
+import { sanitizeMetadata } from "@/server/utils/string.utils";
+import { getAuthUser } from "@/server/utils/request.utils";
 
 export const getProductReviews = asyncHandler(
   async (req: Request, res: Response) => {
@@ -20,7 +25,7 @@ export const getProductReviews = asyncHandler(
     const [reviews, total] = await Promise.all([
       ReviewModel.find({ product: id, isActive: true })
         .populate("user", "firstName lastName avatar")
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -38,14 +43,14 @@ export const getProductReviews = asyncHandler(
 
 export const createReview = asyncHandler(
   async (req: Request, res: Response) => {
-    if (!req.user?.id) throw new ApiError(401, "Authentication required");
+    const authUser = getAuthUser(req);
     const { id } = req.params as Record<string, string>;
     const body = req.body as CreateReviewDTO;
 
     const product = await ProductModel.findById(id).lean();
     if (!product) throw new ApiError(404, "Product not found");
 
-    const user = await UserModel.findById(req.user.id).select("email").lean();
+    const user = await UserModel.findById(authUser.id).select("email").lean();
     if (!user) throw new ApiError(401, "User not found");
 
     const hasPurchased = await OrderModel.exists({
@@ -61,9 +66,17 @@ export const createReview = asyncHandler(
       );
     }
 
+    const existing = await ReviewModel.findOne({
+      product: product._id,
+      user: authUser.id,
+    });
+    if (existing) {
+      throw new ApiError(409, "You have already reviewed this product");
+    }
+
     const review = await ReviewModel.create({
       product: product._id,
-      user: req.user.id,
+      user: authUser.id,
       rating: body.rating,
       comment: body.comment,
       isVerifiedPurchase: true,
@@ -89,7 +102,7 @@ export const createReview = asyncHandler(
 
 export const updateReview = asyncHandler(
   async (req: Request, res: Response) => {
-    if (!req.user?.id) throw new ApiError(401, "Authentication required");
+    const authUser = getAuthUser(req);
     const { id, reviewId } = req.params as Record<string, string>;
     const body = req.body as UpdateReviewDTO;
 
@@ -100,7 +113,7 @@ export const updateReview = asyncHandler(
     });
 
     if (!review) throw new ApiError(404, "Review not found");
-    if (review.user.toString() !== req.user.id) {
+    if (review.user.toString() !== authUser.id) {
       throw new ApiError(403, "You can only edit your own reviews");
     }
 
@@ -109,6 +122,15 @@ export const updateReview = asyncHandler(
     await review.save();
 
     await syncProductRatingStats(id);
+
+    await logActivity({
+      action: "UPDATE_REVIEW",
+      resource: "Review",
+      resourceId: review._id.toString(),
+      description: `Review updated for product ${id}`,
+      metadata: sanitizeMetadata(body as Record<string, unknown>),
+      req,
+    });
 
     sendResponse(res, {
       statusCode: 200,
@@ -120,7 +142,7 @@ export const updateReview = asyncHandler(
 
 export const deleteReview = asyncHandler(
   async (req: Request, res: Response) => {
-    if (!req.user?.id) throw new ApiError(401, "Authentication required");
+    const authUser = getAuthUser(req);
     const { id, reviewId } = req.params as Record<string, string>;
 
     const review = await ReviewModel.findOne({
@@ -131,8 +153,8 @@ export const deleteReview = asyncHandler(
 
     if (!review) throw new ApiError(404, "Review not found");
 
-    const isOwner = review.user.toString() === req.user.id;
-    const isAdmin = req.user.role === "admin" || req.user.role === "manager";
+    const isOwner = review.user.toString() === authUser.id;
+    const isAdmin = authUser.role === "admin" || authUser.role === "manager";
 
     if (!isOwner && !isAdmin) {
       throw new ApiError(
@@ -161,10 +183,10 @@ export const deleteReview = asyncHandler(
 
 export const removeReview = asyncHandler(
   async (req: Request, res: Response) => {
-    if (!req.user?.id) throw new ApiError(401, "Authentication required");
+    const authUser = getAuthUser(req);
     const { id, reviewId } = req.params as Record<string, string>;
 
-    const isAdmin = req.user.role === "admin" || req.user.role === "manager";
+    const isAdmin = authUser.role === "admin" || authUser.role === "manager";
     if (!isAdmin) throw new ApiError(403, "Admin access required");
 
     const review = await ReviewModel.findOneAndUpdate(

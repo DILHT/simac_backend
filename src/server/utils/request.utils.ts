@@ -2,8 +2,19 @@ import type { Request } from "express";
 
 type WithUser = Pick<Request, "user">;
 
-// Placeholder used until auth middleware populates req.user.
+export type AuthUser = NonNullable<Request["user"]>;
+
 const PLACEHOLDER_ACTOR_ID = "6a0482450d40ec4c10812170";
+
+export function getAuthUser(req: WithUser): AuthUser {
+  return (
+    req.user ?? {
+      id: PLACEHOLDER_ACTOR_ID,
+      name: "Placeholder User",
+      role: "admin",
+    }
+  );
+}
 
 export function getActorId(req: WithUser): string {
   return req.user?.id ?? PLACEHOLDER_ACTOR_ID;

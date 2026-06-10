@@ -37,7 +37,7 @@ router.use("/user-management", userRouter);
 router.use("/store", storeRouter);
 router.use("/community", communityRouter);
 router.use("/applications", applicationsRouter);
-router.use("/analytics", analyticsRouter)
+router.use("/analytics", analyticsRouter);
 
 router.use("/blogs", blogRouter);
 router.use("/news", newsRouter);

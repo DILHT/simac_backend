@@ -9,7 +9,7 @@ type ApiResponseParams<T> = {
   meta?: ApiMeta;
 };
 
-export function createApiResponse<T>({
+function createApiResponse<T>({
   statusCode,
   message = "Success",
   data,

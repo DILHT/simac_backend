@@ -40,6 +40,17 @@ export const imageUpload = multer({
   },
 });
 
+/**
+ * Convenience helpers (compatibility with the team's API).
+ *   uploadSingle("image")  → middleware for one file on field "image"
+ *   uploadArray("images", 10) → middleware for up to 10 files on field "images"
+ */
+export const uploadSingle = (fieldName: string) =>
+  imageUpload.single(fieldName);
+
+export const uploadArray = (fieldName: string, maxCount: number) =>
+  imageUpload.array(fieldName, maxCount);
+
 export type UploadedImage = {
   url: string;
   publicId: string;
@@ -75,7 +86,7 @@ export const uploadBufferToCloudinary = (
       },
       (error, result) => {
         if (error || !result) {
-            console.error("Cloudinary upload error detail:", error);
+          console.error("Cloudinary upload error detail:", error);
           return reject(
             new ApiError(502, `Cloudinary upload failed: ${error?.message}`),
           );

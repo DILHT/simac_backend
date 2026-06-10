@@ -23,7 +23,7 @@ const getOrCreateSettings = async (): Promise <HydratedDocument<Settings>> => {
   const settings = await SettingsModel.findOneAndUpdate(
     {},
     { $setOnInsert: { siteName: "SIMAC" } },
-    { new: true, upsert: true, setDefaultsOnInsert: true },
+    { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
   );
   // upsert:true + new:true guarantees a document is always returned
   return settings as HydratedDocument<Settings>;

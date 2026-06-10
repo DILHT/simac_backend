@@ -16,11 +16,7 @@ const idParam = z.object({
 export const createVolunteerSchema = z.object({
   body: z.object({
     fullName: z.string().trim().min(1, "Full name is required"),
-    email: z
-      .string()
-      .trim()
-      .min(1, "Email is required")
-      .email("Valid email is required"),
+    email: z.email("Valid email is required").trim(),
     phone: z.string().trim().min(1, "Phone number is required"),
     areaOfExpertise: z.string().trim().min(1, "Area of expertise is required"),
     reason: z.string().trim().min(1, "Reason is required"),

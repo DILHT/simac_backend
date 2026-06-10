@@ -7,11 +7,17 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { param } from "@/server/utils/params";
+import {
+  uploadBufferToCloudinary,
+  deleteFromCloudinary,
+} from "@/server/middleware/upload";
+import { CLOUDINARY_FOLDERS } from "@/config/cloudinary";
 import type {
   CreateNewsDTO,
   UpdateNewsDTO,
   ListNewsQueryDTO,
 } from "@/server/validations/news";
+ 
 
 const findNewsOrFail = async (rawId: string | string[]) => {
   const id = param(rawId);
@@ -248,10 +254,32 @@ export const unpublishNews = asyncHandler(
 );
 
 export const uploadNewsCover = asyncHandler(
-  async (_req: Request, _res: Response) => {
-    throw new ApiError(
-      501,
-      "Cover image upload not yet implemented. Wire Cloudinary first.",
+  async (req: Request, res: Response) => {
+    if (!req.file) throw new ApiError(400, "No image file provided");
+
+    const news = await findNewsOrFail(req.params.id);
+    const oldPublicId = news.coverImage?.publicId;
+
+    const uploaded = await uploadBufferToCloudinary(
+      req.file.buffer,
+      CLOUDINARY_FOLDERS.NEWS_COVERS,
     );
+
+    news.coverImage = {
+      url: uploaded.url,
+      publicId: uploaded.publicId,
+      alt: news.title,
+    };
+    await news.save();
+
+    if (oldPublicId) await deleteFromCloudinary(oldPublicId);
+
+    await news.populate("author", "firstName lastName avatar");
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Cover image uploaded successfully",
+      data: news,
+    });
   },
 );

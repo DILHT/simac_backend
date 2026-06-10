@@ -20,6 +20,7 @@ import {
   unpublishNews,
   uploadNewsCover,
 } from "@/server/controllers/news/news.controller";
+import { imageUpload } from "../middleware/upload";
 
 const newsRouter = Router();
 const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
@@ -31,7 +32,7 @@ newsRouter.patch("/:id", ...adminGuard, validateRequest(updateNewsSchema), updat
 newsRouter.delete("/:id", ...adminGuard, validateRequest(newsIdSchema), deleteNews);
 newsRouter.post("/:id/publish", ...adminGuard, validateRequest(newsIdSchema), publishNews);
 newsRouter.post("/:id/unpublish", ...adminGuard, validateRequest(newsIdSchema), unpublishNews);
-newsRouter.post("/:id/cover", ...adminGuard, validateRequest(newsIdSchema), uploadNewsCover);
+newsRouter.post("/:id/cover",...adminGuard,imageUpload.single("image"),validateRequest(newsIdSchema),uploadNewsCover,);
 
 newsRouter.get("/", validateRequest(listNewsQuerySchema), listPublicNews);
 newsRouter.get("/:slug", validateRequest(newsSlugSchema), getPublicNewsBySlug);

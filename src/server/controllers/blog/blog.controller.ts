@@ -6,6 +6,11 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { generateUniqueSlug } from "@/server/utils/slugify";
+import {
+  uploadBufferToCloudinary,
+  deleteFromCloudinary,
+} from "@/server/middleware/upload";
+import { CLOUDINARY_FOLDERS } from "@/config/cloudinary";
 import type {
   CreateBlogDTO,
   UpdateBlogDTO,
@@ -247,10 +252,34 @@ export const unpublishBlog = asyncHandler(
 );
 
 export const uploadBlogCover = asyncHandler(
-  async (_req: Request, _res: Response) => {
-    throw new ApiError(
-      501,
-      "Cover image upload not yet implemented. Wire Cloudinary first.",
+  async (req: Request, res: Response) => {
+    if (!req.file) throw new ApiError(400, "No image file provided");
+
+    const blog = await findBlogOrFail(req.params.id);
+
+    // If there's an existing cover, delete it from Cloudinary first (no orphans)
+    const oldPublicId = blog.coverImage?.publicId;
+
+    const uploaded = await uploadBufferToCloudinary(
+      req.file.buffer,
+      CLOUDINARY_FOLDERS.BLOG_COVERS,
     );
+
+    blog.coverImage = {
+      url: uploaded.url,
+      publicId: uploaded.publicId,
+      alt: blog.title,
+    };
+    await blog.save();
+
+    if (oldPublicId) await deleteFromCloudinary(oldPublicId);
+
+    await blog.populate("author", "firstName lastName avatar");
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Cover image uploaded successfully",
+      data: blog,
+    });
   },
 );

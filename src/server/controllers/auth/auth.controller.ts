@@ -477,21 +477,31 @@ export const refresh = asyncHandler(async (req: Request, res: Response) => {
   const newRefresh = signRefreshToken(user._id.toString());
   const newRefreshHash = hashToken(newRefresh.token);
 
-  // Atomic: remove old refresh, add new refresh
+  // Rotation can't $pull and $push the SAME array in one update (Mongo code 40).
+  // We already have user.refreshTokens loaded, so rebuild it in memory — drop the
+  // rotated-out token AND any expired ones — then write it once with $set.
+  const now = new Date();
+  const survivors = (user.refreshTokens ?? [])
+    .filter((t) => t.tokenHash !== oldTokenHash && t.expiresAt > now)
+    .map((t) => ({
+      tokenHash: t.tokenHash,
+      device: t.device ?? null,
+      ip: t.ip ?? null,
+      createdAt: t.createdAt,
+      expiresAt: t.expiresAt,
+    }));
+
+  const nextRefreshTokens = survivors.concat({
+    tokenHash: newRefreshHash,
+    device: req.get("user-agent") ?? null,
+    ip: req.ip ?? null,
+    createdAt: now,
+    expiresAt: newRefresh.expiresAt,
+  });
+
   await UserModel.updateOne(
     { _id: user._id },
-    {
-      $pull: { refreshTokens: { tokenHash: oldTokenHash } },
-      $push: {
-        refreshTokens: {
-          tokenHash: newRefreshHash,
-          device: req.get("user-agent") ?? null,
-          ip: req.ip ?? null,
-          createdAt: new Date(),
-          expiresAt: newRefresh.expiresAt,
-        },
-      },
-    },
+    { $set: { refreshTokens: nextRefreshTokens } },
   );
 
   setAuthCookies(res, newAccess, newRefresh.token);

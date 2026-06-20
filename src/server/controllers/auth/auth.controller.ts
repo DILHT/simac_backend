@@ -14,12 +14,16 @@ import {
   signRefreshToken,
   hashToken,
   verifyRefreshToken,
+  signPending2FAToken,
+  verifyPending2FAToken,
 } from "@/server/utils/jwt";
 import {
   setAuthCookies,
   clearAuthCookies,
   COOKIE_NAMES,
-  
+  setPending2FACookie,
+  clearPending2FACookie,
+  PENDING_2FA_COOKIE_NAME,
 } from "@/server/utils/cookies";
 import type {
   RegisterDTO,
@@ -30,9 +34,10 @@ import type {
   ResetPasswordDTO,
   InviteUserDTO,
   SetPasswordDTO,
+  VerifyLoginOtpDTO,
 } from "@/server/validations/auth";
 import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_SECONDS, otpExpiryDate } from "@/server/utils/otp";
-import { frontendUrl,inviteUserTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
+import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
 
@@ -313,6 +318,39 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
     await UserModel.updateOne({ _id: user._id }, { $set: update });
     throw new ApiError(401, INVALID);
   }
+
+  // ─── 2FA gate (opt-in — dormant until user.twoFactorEnabled is true) ────────
+  if (user.twoFactorEnabled) {
+    const otp = generateOtp();
+    const otpHash = await hashOtp(otp);
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          otpHash,
+          otpExpiresAt: otpExpiryDate(),
+          otpAttempts: 0,
+          otpLastSentAt: new Date(),
+        },
+      },
+    );
+
+    const tpl = loginOtpTemplate(otp, user.firstName);
+    const sent = await sendEmail({ to: user.email, subject: tpl.subject, html: tpl.html, text: tpl.text });
+    if (!sent.ok) throw new ApiError(502, "Couldn't send your login code. Please try again.");
+
+    setPending2FACookie(res, signPending2FAToken(user._id.toString()));
+
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "A login code has been sent to your email.",
+      data: { twoFactorRequired: true },
+    });
+  }
+  // ─── non-2FA users fall through to the normal token issue below ─────────────
 
   // Success — issue tokens
   const accessToken = signAccessToken(user._id.toString(), user.role);
@@ -741,6 +779,97 @@ export const setPassword = asyncHandler(
       statusCode: 200,
       message: "Password set. You can now log in.",
       data: null,
+    });
+  },
+);
+
+// ─── Verify Login OTP (2FA second step) ────────────────────────────
+export const verifyLoginOtpHandler = asyncHandler(
+  async (req: Request, res: Response) => {
+    const pendingToken = req.cookies?.[PENDING_2FA_COOKIE_NAME];
+    if (!pendingToken) {
+      throw new ApiError(401, "No pending login. Please start again.");
+    }
+
+    const payload = verifyPending2FAToken(pendingToken);
+    if (!payload) {
+      clearPending2FACookie(res);
+      throw new ApiError(401, "Login session expired. Please start again.");
+    }
+
+    const { otp } = req.body as VerifyLoginOtpDTO;
+    const user = await UserModel.findById(payload.sub).select(
+      "+otpHash +otpExpiresAt +otpAttempts +refreshTokens",
+    );
+
+    if (!user || !user.twoFactorEnabled) {
+      clearPending2FACookie(res);
+      throw new ApiError(400, "Invalid login request");
+    }
+
+    if (!user.otpHash || !user.otpExpiresAt) {
+      throw new ApiError(400, "No active code. Start again.");
+    }
+
+    if (user.otpExpiresAt < new Date()) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        { $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 } },
+      );
+      clearPending2FACookie(res);
+      throw new ApiError(400, "Code expired. Start again.");
+    }
+
+    if ((user.otpAttempts ?? 0) >= OTP_MAX_ATTEMPTS) {
+      await UserModel.updateOne(
+        { _id: user._id },
+        { $set: { otpHash: null, otpExpiresAt: null, otpAttempts: 0 } },
+      );
+      clearPending2FACookie(res);
+      throw new ApiError(429, "Too many attempts. Start again.");
+    }
+
+    const ok = await verifyOtpHash(otp, user.otpHash);
+    if (!ok) {
+      await UserModel.updateOne({ _id: user._id }, { $inc: { otpAttempts: 1 } });
+      throw new ApiError(400, "Invalid code");
+    }
+
+    // Success — issue real session
+    const accessToken = signAccessToken(user._id.toString(), user.role);
+    const refreshData = signRefreshToken(user._id.toString());
+
+    await UserModel.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          otpHash: null,
+          otpExpiresAt: null,
+          otpAttempts: 0,
+          otpLastSentAt: null,
+          lastLoginAt: new Date(),
+          lastLoginIp: req.ip ?? null,
+        },
+        $push: {
+          refreshTokens: {
+            tokenHash: hashToken(refreshData.token),
+            device: req.get("user-agent") ?? null,
+            ip: req.ip ?? null,
+            createdAt: new Date(),
+            expiresAt: refreshData.expiresAt,
+          },
+        },
+      },
+    );
+
+    clearPending2FACookie(res);
+    setAuthCookies(res, accessToken, refreshData.token);
+
+    const fresh = await UserModel.findById(user._id);
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Logged in successfully.",
+      data: { user: fresh?.toSafeObject() },
     });
   },
 );

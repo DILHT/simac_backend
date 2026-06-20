@@ -6,6 +6,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { generateUniqueSlug } from "@/server/utils/slugify";
+import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import { param } from "@/server/utils/params";
 import {
   uploadBufferToCloudinary,
@@ -152,7 +153,8 @@ export const createNews = asyncHandler(async (req: Request, res: Response) => {
     return !!exists;
   });
 
-  const excerpt = body.excerpt?.trim() || buildExcerpt(body.content);
+  const content = sanitizeHtml(body.content);
+  const excerpt = body.excerpt?.trim() || buildExcerpt(content);
   const status = body.status ?? "draft";
   const publishedAt = status === "published" ? new Date() : null;
 
@@ -160,7 +162,7 @@ export const createNews = asyncHandler(async (req: Request, res: Response) => {
     title: body.title,
     slug,
     excerpt,
-    content: body.content,
+    content,
     category: body.category ?? "general",
     status,
     publishedAt,
@@ -183,8 +185,9 @@ export const updateNews = asyncHandler(async (req: Request, res: Response) => {
 
   if (body.title !== undefined) news.title = body.title;
   if (body.content !== undefined) {
-    news.content = body.content;
-    if (body.excerpt === undefined) news.excerpt = buildExcerpt(body.content);
+    const content = sanitizeHtml(body.content);
+    news.content = content;
+    if (body.excerpt === undefined) news.excerpt = buildExcerpt(content);
   }
   if (body.excerpt !== undefined) news.excerpt = body.excerpt;
   if (body.category !== undefined) news.category = body.category;

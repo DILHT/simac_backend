@@ -92,6 +92,13 @@ export const setPasswordSchema = z.object({
 
 
 
+// ─── Login 2FA OTP verify ────────────────────────────────────────
+export const verifyLoginOtpSchema = z.object({
+  body: z.object({
+    otp: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code"),
+  }),
+});
+
 // ─── DTOs ─────────────────────────────────────────────────────────
 export type RegisterDTO = z.infer<typeof registerSchema>["body"];
 export type LoginDTO = z.infer<typeof loginSchema>["body"];
@@ -101,3 +108,4 @@ export type ForgotPasswordDTO = z.infer<typeof forgotPasswordSchema>["body"];
 export type ResetPasswordDTO = z.infer<typeof resetPasswordSchema>["body"];
 export type InviteUserDTO = z.infer<typeof inviteUserSchema>["body"];
 export type SetPasswordDTO = z.infer<typeof setPasswordSchema>["body"];
+export type VerifyLoginOtpDTO = z.infer<typeof verifyLoginOtpSchema>["body"];

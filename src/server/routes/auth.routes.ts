@@ -9,6 +9,7 @@ import {
   resetPasswordSchema,
   setPasswordSchema,
   inviteUserSchema,
+  verifyLoginOtpSchema,
 } from "@/server/validations/auth";
 import {
   register,
@@ -23,6 +24,7 @@ import {
   setPassword,
   inviteUser,
   googleCallback,
+  verifyLoginOtpHandler,
 } from "@/server/controllers/auth/auth.controller";
 import { requireAuth, requireRole } from "../middleware/auth.middleware";
 import { passport } from "@/config/passport";
@@ -34,6 +36,7 @@ authRouter.post("/register", validateRequest(registerSchema), register);
 authRouter.post("/verify-otp", validateRequest(verifyOtpSchema), verifyOtpHandler);
 authRouter.post("/resend-otp", validateRequest(resendOtpSchema), resendOtp);
 authRouter.post("/login", validateRequest(loginSchema), login);
+authRouter.post("/login/verify-otp", validateRequest(verifyLoginOtpSchema), verifyLoginOtpHandler);
 authRouter.post("/refresh", refresh);
 authRouter.post("/forgot-password",validateRequest(forgotPasswordSchema),forgotPassword,);
 authRouter.post("/reset-password",validateRequest(resetPasswordSchema),resetPassword,);

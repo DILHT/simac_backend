@@ -6,6 +6,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { generateUniqueSlug } from "@/server/utils/slugify";
+import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
@@ -150,7 +151,8 @@ export const createBlog = asyncHandler(async (req: Request, res: Response) => {
     return !!exists;
   });
 
-  const excerpt = body.excerpt?.trim() || buildExcerpt(body.content);
+  const content = sanitizeHtml(body.content);
+  const excerpt = body.excerpt?.trim() || buildExcerpt(content);
   const status = body.status ?? "draft";
   const publishedAt = status === "published" ? new Date() : null;
 
@@ -158,7 +160,7 @@ export const createBlog = asyncHandler(async (req: Request, res: Response) => {
     title: body.title,
     slug,
     excerpt,
-    content: body.content,
+    content,
     tags: body.tags ?? [],
     status,
     publishedAt,
@@ -181,8 +183,9 @@ export const updateBlog = asyncHandler(async (req: Request, res: Response) => {
 
   if (body.title !== undefined) blog.title = body.title;
   if (body.content !== undefined) {
-    blog.content = body.content;
-    if (body.excerpt === undefined) blog.excerpt = buildExcerpt(body.content);
+    const content = sanitizeHtml(body.content);
+    blog.content = content;
+    if (body.excerpt === undefined) blog.excerpt = buildExcerpt(content);
   }
   if (body.excerpt !== undefined) blog.excerpt = body.excerpt;
   if (body.tags !== undefined) blog.tags = body.tags;

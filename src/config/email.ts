@@ -1,22 +1,20 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import { env } from "@/config/env";
 
 /**
- * Email service abstraction.
- *
- * Why wrap Resend instead of using it directly?
- *   - Easy to swap providers later (just change this file)
- *   - Centralized "from" address and logging
- *   - Graceful degradation when API key missing (logs to console in dev)
+ * Single shared transporter (don't recreate per email).
+ * Gmail SMTP over TLS, authenticated with an App Password (NOT the account
+ * password — that's why 2-Step Verification has to be on the Google account).
  */
-
-const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
-
-if (!resend) {
-  console.warn(
-    "⚠️  RESEND_API_KEY not set. Emails will be logged to console instead of sent.",
-  );
-}
+const transporter = nodemailer.createTransport({
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  auth: {
+    user: env.GMAIL_USER,
+    pass: env.GMAIL_APP_PASSWORD,
+  },
+});
 
 export type SendEmailParams = {
   to: string;
@@ -31,31 +29,16 @@ export const sendEmail = async ({
   html,
   text,
 }: SendEmailParams): Promise<{ ok: boolean; id?: string; error?: string }> => {
-  // Dev mode without API key — log and pretend success
-  if (!resend) {
-    console.log("─".repeat(60));
-    console.log(`📧 [DEV EMAIL] To: ${to}`);
-    console.log(`📧 Subject: ${subject}`);
-    console.log(`📧 HTML preview:\n${html.substring(0, 400)}...`);
-    console.log("─".repeat(60));
-    return { ok: true, id: "dev-mode-no-send" };
-  }
-
   try {
-    const result = await resend.emails.send({
-      from: env.EMAIL_FROM,
-      to: [to],
+    const info = await transporter.sendMail({
+      from: `"${env.EMAIL_FROM_NAME ?? "SIMAC"}" <${env.GMAIL_USER}>`,
+      to,
       subject,
       html,
       text,
     });
 
-    if (result.error) {
-      console.error("Email send failed:", result.error);
-      return { ok: false, error: result.error.message };
-    }
-
-    return { ok: true, id: result.data?.id };
+    return { ok: true, id: info.messageId };
   } catch (err) {
     console.error("Email send threw:", err);
     return {

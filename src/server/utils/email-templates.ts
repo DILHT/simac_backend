@@ -7,6 +7,7 @@
  */
 
 import { env } from "@/config/env";
+import { OTP_EXPIRY_MINUTES } from "@/server/utils/otp";
 
 const baseStyles = `
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -40,6 +41,24 @@ const codeBoxStyles = `
   color: #5C1B23;
   margin: 24px 0;
 `;
+
+// ─── Login 2FA OTP ────────────────────────────────────────────────
+export const loginOtpTemplate = (otp: string, firstName?: string) => ({
+  subject: "Your SIMAC login code",
+  html: `
+    <div style="${baseStyles}">
+      <h2 style="color: #5C1B23;">Login verification</h2>
+      <p>Hi ${firstName ?? ""},</p>
+      <p>Your login code:</p>
+      <div style="${codeBoxStyles}">${otp}</div>
+      <p>Expires in <strong>${OTP_EXPIRY_MINUTES} minutes</strong>.</p>
+      <p style="color: #666; font-size: 14px;">
+        If this wasn't you, change your password immediately.
+      </p>
+    </div>
+  `,
+  text: `Hi ${firstName ?? ""},\n\nYour login code: ${otp}\n\nExpires in ${OTP_EXPIRY_MINUTES} minutes.\n\nIf this wasn't you, change your password.`,
+});
 
 // ─── OTP verification ─────────────────────────────────────────────
 export const otpVerificationTemplate = (otp: string, firstName: string) => ({

@@ -69,6 +69,10 @@ const UserSchema = new Schema(
       default: false,
       index: true,
     },
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
+    },
 
     //OTP Used for Email Verification and Password Reset
     otpHash:{type:String, default:null, select:false},

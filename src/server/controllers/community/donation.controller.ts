@@ -10,6 +10,7 @@ import { logActivity } from "@/server/controllers/user/activity-log.controller";
 import { env } from "@/config/env";
 import type {
   CreateDonationDTO,
+  DonationListQueryDTO,
   UpdateDonationDTO,
 } from "@/server/validations/community/donation.validation";
 import { generateTxRef, splitFullName } from "@/server/utils/community.utils";
@@ -29,6 +30,7 @@ async function createPayChanguCheckout(params: {
   callbackUrl: string;
   returnUrl: string;
   purpose?: string | null;
+  isAnonymous?: boolean;
 }) {
   const { firstName, lastName } = splitFullName(params.fullName);
 
@@ -50,6 +52,7 @@ async function createPayChanguCheckout(params: {
       email: params.email,
       meta: {
         purpose: params.purpose ?? "general",
+        is_anonymous: params.isAnonymous ?? false,
       },
       customization: {
         title: "SIMAC Donation",
@@ -269,6 +272,7 @@ export const createDonation = asyncHandler(
       phone: body.phone,
       currency: body.currency,
       amount: body.amount,
+      isAnonymous: body.isAnonymous ?? false,
       purpose: body.purpose ?? undefined,
       notes: body.notes ?? undefined,
       txRef,
@@ -288,6 +292,7 @@ export const createDonation = asyncHandler(
         callbackUrl: donationReturnUrl,
         returnUrl: donationReturnUrl,
         purpose: donation.purpose,
+        isAnonymous: donation.isAnonymous,
       });
 
       donation.checkoutUrl = checkoutUrl;
@@ -302,6 +307,7 @@ export const createDonation = asyncHandler(
           email: donation.email,
           amount: donation.amount,
           currency: donation.currency,
+          isAnonymous: donation.isAnonymous,
           txRef: donation.txRef,
         },
         req,
@@ -325,12 +331,36 @@ export const createDonation = asyncHandler(
 );
 
 export const getDonations = asyncHandler(
-  async (req: Request, res: Response) => {
+  async (
+    req: Request<unknown, unknown, unknown, DonationListQueryDTO>,
+    res: Response,
+  ) => {
     const { page, limit, skip } = getPagination(req.query);
+    const { status, currency, search } = req.query;
+
+    const filter: Record<string, unknown> = {};
+
+    if (status) filter.status = status;
+    if (currency) filter.currency = currency;
+
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(escaped, "i");
+      filter.$or = [
+        { fullName: regex },
+        { email: regex },
+        { phone: regex },
+        { txRef: regex },
+        { paychanguReference: regex },
+      ];
+    }
 
     const [donations, total] = await Promise.all([
-      DonationModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
-      DonationModel.countDocuments(),
+      DonationModel.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit),
+      DonationModel.countDocuments(filter),
     ]);
 
     sendResponse(res, {

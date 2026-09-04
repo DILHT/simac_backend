@@ -8,9 +8,11 @@ import {
 } from "@/server/models/store";
 import {
   DonationModel,
+  InKindDonationModel,
   VolunteerModel,
   AffiliateModel,
 } from "@/server/models/community";
+import { DONATION_CURRENCIES, type DonationCurrency } from "@/types/enums";
 import { ApplicationModel } from "@/server/models/application";
 import { UserModel } from "@/server/models/user";
 
@@ -44,7 +46,8 @@ export const getOverviewStats = asyncHandler(
       totalProducts,
       activeProducts,
       donationStats,
-      donationAmountThisMonth,
+      donationsByCurrency,
+      inKindStats,
       applicationStats,
       volunteerStats,
       affiliateStats,
@@ -77,19 +80,35 @@ export const getOverviewStats = asyncHandler(
       ProductModel.countDocuments(),
       ProductModel.countDocuments({ status: "active" }),
 
+      // Counts only. Amounts are deliberately NOT summed here: donations are
+      // multi-currency, so one figure across MWK and USD is not a number that
+      // means anything. Money totals come from the per-currency facet below.
       DonationModel.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+
+      DonationModel.aggregate([
+        { $match: { status: "confirmed" } },
         {
           $group: {
-            _id: "$status",
+            _id: "$currency",
             count: { $sum: 1 },
-            total: { $sum: "$amount" },
+            confirmedAmount: { $sum: "$amount" },
+            confirmedAmountThisMonth: {
+              $sum: {
+                $cond: [
+                  { $gte: ["$createdAt", startOfMonth] },
+                  "$amount",
+                  0,
+                ],
+              },
+            },
           },
         },
       ]),
 
-      DonationModel.aggregate([
-        { $match: { createdAt: { $gte: startOfMonth }, status: "confirmed" } },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
+      InKindDonationModel.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
       ]),
 
       ApplicationModel.aggregate([
@@ -141,7 +160,7 @@ export const getOverviewStats = asyncHandler(
       if (s in inventoryByStatus) inventoryByStatus[s] = row.count;
     }
 
-    // Donation stats
+    // Money donation stats
     const donationsByStatus = {
       pending: 0,
       confirmed: 0,
@@ -149,16 +168,41 @@ export const getOverviewStats = asyncHandler(
       rejected: 0,
       refunded: 0,
     };
-    let totalConfirmedDonations = 0;
     for (const row of donationStats) {
       const s = row._id as keyof typeof donationsByStatus;
       if (s in donationsByStatus) donationsByStatus[s] = row.count;
-      if (row._id === "confirmed") totalConfirmedDonations = row.total;
     }
     const totalDonations = Object.values(donationsByStatus).reduce(
       (a, b) => a + b,
       0,
     );
+
+    // One entry per supported currency, always present so the dashboard never
+    // has to decide what a missing currency means.
+    const byCurrency = DONATION_CURRENCIES.map((currency) => {
+      const row = donationsByCurrency.find((r) => r._id === currency);
+      return {
+        currency,
+        count: row?.count ?? 0,
+        confirmedAmount: row?.confirmedAmount ?? 0,
+        confirmedAmountThisMonth: row?.confirmedAmountThisMonth ?? 0,
+      };
+    });
+
+    // In-kind (goods) donation stats
+    const inKindByStatus = {
+      pending: 0,
+      acknowledged: 0,
+      scheduled: 0,
+      received: 0,
+      declined: 0,
+      cancelled: 0,
+    };
+    for (const row of inKindStats) {
+      const s = row._id as keyof typeof inKindByStatus;
+      if (s in inKindByStatus) inKindByStatus[s] = row.count;
+    }
+    const totalInKind = Object.values(inKindByStatus).reduce((a, b) => a + b, 0);
 
     // Application stats
     const facet = applicationStats[0] ?? { byStatus: [], byProgram: [] };
@@ -238,8 +282,13 @@ export const getOverviewStats = asyncHandler(
         donations: {
           total: totalDonations,
           byStatus: donationsByStatus,
-          totalConfirmedAmount: totalConfirmedDonations,
-          confirmedAmountThisMonth: donationAmountThisMonth[0]?.total ?? 0,
+          // Amounts are per-currency by construction — there is no single
+          // "total confirmed amount" to report across MWK and USD.
+          byCurrency,
+        },
+        inKindDonations: {
+          total: totalInKind,
+          byStatus: inKindByStatus,
         },
         applications: {
           total: totalApplications,
@@ -375,26 +424,59 @@ export const getStoreAnalytics = asyncHandler(
   },
 );
 
-// GET /analytics/donations?period=7d|30d|90d|1y
+// GET /analytics/donations?period=7d|30d|90d|1y&currency=MWK|USD
 export const getDonationsAnalytics = asyncHandler(
   async (req: Request, res: Response) => {
     const period = (req.query.period as string) ?? "30d";
     const since = getPeriodStart(period);
 
-    const [byStatus, byPaymentMethod, trendByDay, topDonors] =
-      await Promise.all([
+    // Every amount in this response is denominated in ONE currency. Charting a
+    // sum over mixed currencies would draw a line that means nothing, so the
+    // caller picks the currency and the money aggregates are scoped to it.
+    // Counts (byStatus, byCurrency) stay across all currencies.
+    const requested = (req.query.currency as string | undefined)?.toUpperCase();
+    const currency: DonationCurrency = DONATION_CURRENCIES.includes(
+      requested as DonationCurrency,
+    )
+      ? (requested as DonationCurrency)
+      : "MWK";
+
+    const [
+      byStatus,
+      byCurrency,
+      byPaymentMethod,
+      trendByDay,
+      topDonors,
+      inKindByStatus,
+      inKindByCategory,
+    ] = await Promise.all([
+        // Counts only — see the note above on mixed-currency sums.
         DonationModel.aggregate([
-          {
-            $group: {
-              _id: "$status",
-              count: { $sum: 1 },
-              total: { $sum: "$amount" },
-            },
-          },
+          { $group: { _id: "$status", count: { $sum: 1 } } },
         ]),
 
         DonationModel.aggregate([
-          { $match: { status: "confirmed" } },
+          {
+            $group: {
+              _id: "$currency",
+              count: { $sum: 1 },
+              confirmedAmount: {
+                $sum: {
+                  $cond: [{ $eq: ["$status", "confirmed"] }, "$amount", 0],
+                },
+              },
+              confirmedCount: {
+                $sum: {
+                  $cond: [{ $eq: ["$status", "confirmed"] }, 1, 0],
+                },
+              },
+            },
+          },
+          { $sort: { confirmedAmount: -1 } },
+        ]),
+
+        DonationModel.aggregate([
+          { $match: { status: "confirmed", currency } },
           {
             $group: {
               _id: "$paymentMethod",
@@ -405,7 +487,7 @@ export const getDonationsAnalytics = asyncHandler(
         ]),
 
         DonationModel.aggregate([
-          { $match: { createdAt: { $gte: since } } },
+          { $match: { createdAt: { $gte: since }, currency } },
           {
             $group: {
               _id: {
@@ -430,9 +512,12 @@ export const getDonationsAnalytics = asyncHandler(
           },
         ]),
 
-        // Top 10 donors by confirmed total
+        // Top 10 donors by confirmed total in the selected currency.
+        // Donors who asked to stay anonymous are excluded outright — this list
+        // is a named leaderboard, and honouring the checkbox is the whole point
+        // of collecting it.
         DonationModel.aggregate([
-          { $match: { status: "confirmed" } },
+          { $match: { status: "confirmed", currency, isAnonymous: { $ne: true } } },
           {
             $group: {
               _id: "$email",
@@ -453,6 +538,18 @@ export const getDonationsAnalytics = asyncHandler(
             },
           },
         ]),
+
+        InKindDonationModel.aggregate([
+          { $group: { _id: "$status", count: { $sum: 1 } } },
+        ]),
+
+        // One offer can name several categories, so $unwind first — the counts
+        // sum to more than the number of offers, by design.
+        InKindDonationModel.aggregate([
+          { $unwind: "$categories" },
+          { $group: { _id: "$categories", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+        ]),
       ]);
 
     sendResponse(res, {
@@ -460,10 +557,17 @@ export const getDonationsAnalytics = asyncHandler(
       message: "Donations analytics fetched successfully",
       data: {
         period,
+        // The currency every amount in this payload is denominated in.
+        currency,
         byStatus,
+        byCurrency,
         byPaymentMethod,
         trendByDay,
         topDonors,
+        inKind: {
+          byStatus: inKindByStatus,
+          byCategory: inKindByCategory,
+        },
       },
     });
   },
@@ -602,6 +706,7 @@ export const getRecentActivity = asyncHandler(
     const [
       recentOrders,
       recentDonations,
+      recentInKindDonations,
       recentApplications,
       recentVolunteers,
     ] = await Promise.all([
@@ -613,7 +718,16 @@ export const getRecentActivity = asyncHandler(
         .limit(limit),
 
       DonationModel.find()
-        .select("fullName email amount currency status paymentMethod createdAt")
+        .select(
+          "fullName email amount currency isAnonymous status paymentMethod createdAt",
+        )
+        .sort({ createdAt: -1 })
+        .limit(limit),
+
+      InKindDonationModel.find()
+        .select(
+          "reference fullName email categories quantity condition status createdAt",
+        )
         .sort({ createdAt: -1 })
         .limit(limit),
 
@@ -634,6 +748,7 @@ export const getRecentActivity = asyncHandler(
       data: {
         recentOrders,
         recentDonations,
+        recentInKindDonations,
         recentApplications,
         recentVolunteers,
       },

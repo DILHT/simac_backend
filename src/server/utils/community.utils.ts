@@ -4,6 +4,11 @@ export function generateTxRef() {
   return `SIMAC-DON-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
+/** Quotable handle for a goods offer — shown to the donor, used in replies. */
+export function generateInKindReference() {
+  return `SIMAC-GIFT-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
 export function splitFullName(fullName: string) {
   const parts = fullName.trim().split(/\s+/);
   const firstName = parts[0] ?? fullName.trim();

@@ -11,6 +11,11 @@ import { uploadSingle } from "../middleware/upload";
 import {
   createAffiliateSchema,
   createDonationSchema,
+  donationListQuerySchema,
+  createInKindDonationSchema,
+  inKindDonationListQuerySchema,
+  updateInKindDonationStatusSchema,
+  updateInKindDonationNotesSchema,
   createVolunteerSchema,
   volunteerListQuerySchema,
   approveVolunteerSchema,
@@ -42,11 +47,22 @@ import {
   updateDonation,
   verifyDonationPayment,
 } from "../controllers/community/donation.controller";
+import {
+  createInKindDonation,
+  getInKindDonationById,
+  getInKindDonations,
+  updateInKindDonationNotes,
+  updateInKindDonationStatus,
+} from "../controllers/community/in-kind-donation.controller";
 
 const communityRouter = Router();
 
-// Donations — static/specific routes must come before /:id
-communityRouter.get("/donations", asyncHandler(getDonations));
+// Money donations — static/specific routes must come before /:id
+communityRouter.get(
+  "/donations",
+  validateRequest(donationListQuerySchema),
+  asyncHandler(getDonations),
+);
 communityRouter.get(
   "/donations/verify/:txRef",
   validateRequest(txRefSchema),
@@ -60,6 +76,36 @@ communityRouter.post(
   "/donations/paychangu/webhook",
   asyncHandler(paychanguWebhook),
 );
+
+// In-kind (goods & items) donations. Registered before "/donations/:id" —
+// Express matches in registration order, so the literal "in-kind" segment has
+// to win before ":id" can swallow it and reject it as a malformed ObjectId.
+communityRouter.get(
+  "/donations/in-kind",
+  validateRequest(inKindDonationListQuerySchema),
+  asyncHandler(getInKindDonations),
+);
+communityRouter.post(
+  "/donations/in-kind",
+  validateRequest(createInKindDonationSchema),
+  asyncHandler(createInKindDonation),
+);
+communityRouter.get(
+  "/donations/in-kind/:id",
+  validateRequest(idSchema),
+  asyncHandler(getInKindDonationById),
+);
+communityRouter.patch(
+  "/donations/in-kind/:id/status",
+  validateRequest(updateInKindDonationStatusSchema),
+  asyncHandler(updateInKindDonationStatus),
+);
+communityRouter.patch(
+  "/donations/in-kind/:id/notes",
+  validateRequest(updateInKindDonationNotesSchema),
+  asyncHandler(updateInKindDonationNotes),
+);
+
 communityRouter.get(
   "/donations/:id",
   validateRequest(idSchema),

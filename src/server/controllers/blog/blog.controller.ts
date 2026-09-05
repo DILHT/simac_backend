@@ -27,7 +27,7 @@ const buildExcerpt = (content: string, max = 200): string => {
   const stripped = content
     .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[#*_`~>\-]/g, "")
+    .replace(/[#*_`~>-]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   return stripped.length <= max

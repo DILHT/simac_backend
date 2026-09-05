@@ -26,7 +26,12 @@ import {
   googleCallback,
   verifyLoginOtpHandler,
 } from "@/server/controllers/auth/auth.controller";
-import { requireAuth, requireAdmin } from "../middleware/auth.middleware";
+import {
+  requireAuth,
+  requireAdmin,
+  requirePermission,
+} from "../middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import {
   loginLimiter,
   registerLimiter,
@@ -91,6 +96,7 @@ authRouter.post(
 authRouter.post(
   "/admin/invite",
   ...requireAdmin,
+  requirePermission(P.USER_CREATE),
   validateRequest(inviteUserSchema),
   inviteUser,
 );

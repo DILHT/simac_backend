@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireManagement } from "@/server/middleware/auth.middleware";
+import { requireManagement, requirePermission } from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import {
   updateSettingsSchema,
   setCustomSettingSchema,
@@ -22,22 +23,22 @@ settingsRouter.get("/", getSettings);
 
 // Admin (only admin/manager — settings are sensitive, not for general staff)
 // Registered before "/" variants that could shadow it.
-settingsRouter.get("/admin", ...adminGuard, getAdminSettings);
+settingsRouter.get("/admin", ...adminGuard, requirePermission(P.SETTINGS_READ), getAdminSettings);
 settingsRouter.patch(
   "/",
-  ...adminGuard,
+  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
   validateRequest(updateSettingsSchema),
   updateSettings,
 );
 settingsRouter.put(
   "/custom",
-  ...adminGuard,
+  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
   validateRequest(setCustomSettingSchema),
   setCustomSetting,
 );
 settingsRouter.delete(
   "/custom/:key",
-  ...adminGuard,
+  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
   validateRequest(deleteCustomSettingSchema),
   deleteCustomSetting,
 );

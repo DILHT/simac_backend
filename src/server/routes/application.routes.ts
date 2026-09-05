@@ -24,7 +24,8 @@ import {
   rejectApplication,
   updateApplicationStatus,
 } from "@/server/controllers/application/application.controller";
-import { requireStaff } from "@/server/middleware/auth.middleware";
+import { requireStaff, requirePermission } from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import { publicSubmitLimiter } from "@/server/middleware/rate-limit";
 
 const applicationsRouter = Router();
@@ -44,50 +45,50 @@ applicationsRouter.post(
 
 applicationsRouter.get(
   "/",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getApplications),
 );
 applicationsRouter.get(
   "/music",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getMusicApplications),
 );
 applicationsRouter.get(
   "/arts-culture",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getArtsCultureApplications),
 );
 
 applicationsRouter.get(
   "/:id",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_READ),
   validateRequest(idSchema),
   asyncHandler(getApplicationById),
 );
 applicationsRouter.patch(
   "/:id/status",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
   validateRequest(updateApplicationStatusSchema),
   asyncHandler(updateApplicationStatus),
 );
 applicationsRouter.post(
   "/:id/approve",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
   validateRequest(approveApplicationSchema),
   asyncHandler(approveApplication),
 );
 applicationsRouter.post(
   "/:id/reject",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
   validateRequest(reviewApplicationSchema),
   asyncHandler(rejectApplication),
 );
 applicationsRouter.post(
   "/:id/on-hold",
-  ...requireStaff,
+  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
   validateRequest(reviewApplicationSchema),
   asyncHandler(holdApplication),
 );

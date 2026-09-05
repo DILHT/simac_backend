@@ -73,7 +73,9 @@ import {
   requireAuth,
   requireStaff,
   requireAdmin,
+  requirePermission,
 } from "../middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 
 const storeRouter = Router();
 
@@ -87,18 +89,21 @@ storeRouter.get(
 storeRouter.post(
   "/categories",
   ...requireStaff,
+  requirePermission(P.CATEGORY_CREATE),
   validateRequest(createCategorySchema),
   asyncHandler(createCategory),
 );
 storeRouter.put(
   "/categories/:id",
   ...requireStaff,
+  requirePermission(P.CATEGORY_UPDATE),
   validateRequest(updateCategorySchema),
   asyncHandler(updateCategory),
 );
 storeRouter.delete(
   "/categories/:id",
   ...requireStaff,
+  requirePermission(P.CATEGORY_DELETE),
   validateRequest(idSchema),
   asyncHandler(deleteCategory),
 );
@@ -113,6 +118,7 @@ storeRouter.get(
 storeRouter.post(
   "/products",
   ...requireStaff,
+  requirePermission(P.PRODUCT_CREATE),
   uploadArray("imageFiles", 5),
   validateRequest(createProductSchema),
   asyncHandler(createProduct),
@@ -120,6 +126,7 @@ storeRouter.post(
 storeRouter.put(
   "/products/:id",
   ...requireStaff,
+  requirePermission(P.PRODUCT_UPDATE),
   uploadArray("imageFiles", 5),
   validateRequest(updateProductSchema),
   asyncHandler(updateProduct),
@@ -127,6 +134,7 @@ storeRouter.put(
 storeRouter.delete(
   "/products/:id",
   ...requireStaff,
+  requirePermission(P.PRODUCT_DELETE),
   validateRequest(idSchema),
   asyncHandler(deleteProduct),
 );
@@ -159,6 +167,7 @@ storeRouter.delete(
 storeRouter.patch(
   "/products/:id/reviews/:reviewId/status",
   ...requireStaff,
+  requirePermission(P.REVIEW_MODERATE),
   validateRequest(reviewParamsSchema),
   asyncHandler(removeReview),
 );
@@ -188,46 +197,62 @@ storeRouter.get(
 storeRouter.post(
   "/promotions",
   ...requireStaff,
+  requirePermission(P.PROMOTION_CREATE),
   validateRequest(createPromotionSchema),
   asyncHandler(createPromotion),
 );
 storeRouter.patch(
   "/promotions/:id",
   ...requireStaff,
+  requirePermission(P.PROMOTION_UPDATE),
   validateRequest(updatePromotionSchema),
   asyncHandler(updatePromotion),
 );
 storeRouter.patch(
   "/promotions/:id/status",
   ...requireStaff,
+  requirePermission(P.PROMOTION_UPDATE),
   validateRequest(setPromotionStatusSchema),
   asyncHandler(setPromotionStatus),
 );
 storeRouter.delete(
   "/promotions/:id",
   ...requireStaff,
+  requirePermission(P.PROMOTION_DELETE),
   validateRequest(idSchema),
   asyncHandler(deletePromotion),
 );
 
 // Inventory — stock levels and costs are internal; staff only throughout.
-storeRouter.get("/inventory", ...requireStaff, asyncHandler(getInventory));
+storeRouter.get(
+  "/inventory",
+  ...requireStaff,
+  requirePermission(P.INVENTORY_READ),
+  asyncHandler(getInventory),
+);
 storeRouter.get(
   "/inventory/:id",
   ...requireStaff,
+  requirePermission(P.INVENTORY_READ),
   validateRequest(idSchema),
   asyncHandler(getInventoryById),
 );
 storeRouter.put(
   "/inventory/:id",
   ...requireStaff,
+  requirePermission(P.INVENTORY_UPDATE),
   validateRequest(updateInventorySchema),
   asyncHandler(updateInventory),
 );
 
 // orders
 // Listing every order exposes customer names, emails, phones and addresses.
-storeRouter.get("/orders", ...requireStaff, asyncHandler(getOrders));
+storeRouter.get(
+  "/orders",
+  ...requireStaff,
+  requirePermission(P.ORDER_READ),
+  asyncHandler(getOrders),
+);
 // Public: the payment provider redirects the shopper back here by txRef.
 storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
 // NOTE: orders carry no user reference (only customerEmail), so this cannot be
@@ -235,6 +260,7 @@ storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
 storeRouter.get(
   "/orders/:id",
   ...requireStaff,
+  requirePermission(P.ORDER_READ),
   validateRequest(idSchema),
   asyncHandler(getOrderById),
 );
@@ -247,6 +273,7 @@ storeRouter.post(
 storeRouter.put(
   "/orders/:id",
   ...requireStaff,
+  requirePermission(P.ORDER_UPDATE),
   validateRequest(updateOrderSchema),
   asyncHandler(updateOrder),
 );
@@ -254,6 +281,11 @@ storeRouter.put(
 // Store config (singleton) — public to read (the storefront renders from it),
 // admin to change.
 storeRouter.get("/config", asyncHandler(getStoreConfig));
-storeRouter.put("/config", ...requireAdmin, asyncHandler(updateStoreConfig));
+storeRouter.put(
+  "/config",
+  ...requireAdmin,
+  requirePermission(P.STORE_CONFIG_UPDATE),
+  asyncHandler(updateStoreConfig),
+);
 
 export default storeRouter;

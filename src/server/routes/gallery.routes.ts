@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireStaff } from "@/server/middleware/auth.middleware";
+import { requireStaff, requirePermission } from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import { imageUpload } from "@/server/middleware/upload";
 import {
   createGalleryImageSchema,
@@ -24,7 +25,7 @@ const adminGuard = requireStaff;
 // Admin (specific paths before none needed; no :slug here so order is simpler)
 galleryRouter.get(
   "/admin",
-  ...adminGuard,
+  ...adminGuard, requirePermission(P.GALLERY_READ),
   validateRequest(listGalleryQuerySchema),
   listAdminGallery,
 );
@@ -32,7 +33,7 @@ galleryRouter.get(
 // Upload: multer runs BEFORE validation (it parses multipart into req.body + req.file)
 galleryRouter.post(
   "/",
-  ...adminGuard,
+  ...adminGuard, requirePermission(P.GALLERY_CREATE),
   imageUpload.single("image"), // field name in form-data must be "image"
   validateRequest(createGalleryImageSchema),
   uploadGalleryImage,
@@ -41,14 +42,14 @@ galleryRouter.post(
 galleryRouter.patch(
   "/:id",
   ...adminGuard,
-  validateRequest(updateGalleryImageSchema),
+  validateRequest(updateGalleryImageSchema), requirePermission(P.GALLERY_UPDATE),
   updateGalleryImage,
 );
 
 galleryRouter.delete(
   "/:id",
   ...adminGuard,
-  validateRequest(galleryIdSchema),
+  validateRequest(galleryIdSchema), requirePermission(P.GALLERY_DELETE),
   deleteGalleryImage,
 );
 

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireStaff } from "@/server/middleware/auth.middleware";
+import { requireStaff, requirePermission } from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import { publicSubmitLimiter } from "@/server/middleware/rate-limit";
 import {
   createEnquirySchema,
@@ -30,10 +31,10 @@ enquiryRouter.post(
 );
 
 // Admin — stats route before /:id so "stats" isn't treated as an id
-enquiryRouter.get("/stats", ...adminGuard, enquiryStats);
-enquiryRouter.get("/", ...adminGuard, validateRequest(listEnquiriesQuerySchema), listEnquiries);
-enquiryRouter.get("/:id", ...adminGuard, validateRequest(enquiryIdSchema), getEnquiryById);
-enquiryRouter.patch("/:id", ...adminGuard, validateRequest(updateEnquirySchema), updateEnquiry);
-enquiryRouter.delete("/:id", ...adminGuard, validateRequest(enquiryIdSchema), deleteEnquiry);
+enquiryRouter.get("/stats", ...adminGuard, requirePermission(P.ENQUIRY_READ), enquiryStats);
+enquiryRouter.get("/", ...adminGuard, requirePermission(P.ENQUIRY_READ), validateRequest(listEnquiriesQuerySchema), listEnquiries);
+enquiryRouter.get("/:id", ...adminGuard, requirePermission(P.ENQUIRY_READ), validateRequest(enquiryIdSchema), getEnquiryById);
+enquiryRouter.patch("/:id", ...adminGuard, requirePermission(P.ENQUIRY_UPDATE), validateRequest(updateEnquirySchema), updateEnquiry);
+enquiryRouter.delete("/:id", ...adminGuard, requirePermission(P.ENQUIRY_DELETE), validateRequest(enquiryIdSchema), deleteEnquiry);
 
 export default enquiryRouter;

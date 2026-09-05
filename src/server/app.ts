@@ -7,6 +7,7 @@ import morgan from "morgan";
 import { env, isProd } from "../config/env";
 import { errorHandler, notFound } from "./middleware/error";
 import router from "./routes/routes";
+import { passport } from "@/config/passport";
 
 const app: Application = express();
 
@@ -28,6 +29,7 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cookieParser());
+app.use(passport.initialize());
 app.use(compression());
 
 if (!isProd) app.use(morgan("dev"));

@@ -1,4 +1,5 @@
 import type { Request } from "express";
+import { Types } from "mongoose";
 
 type WithUser = Pick<Request, "user">;
 
@@ -10,7 +11,7 @@ export function getAuthUser(req: WithUser): AuthUser {
   return (
     req.user ?? {
       id: PLACEHOLDER_ACTOR_ID,
-      name: "Placeholder User",
+      _id: new Types.ObjectId(PLACEHOLDER_ACTOR_ID),
       role: "admin",
     }
   );
@@ -20,8 +21,8 @@ export function getActorId(req: WithUser): string {
   return req.user?.id ?? PLACEHOLDER_ACTOR_ID;
 }
 
-export function getActorName(req: WithUser): string | null {
-  return req.user?.name ?? null;
+export function getActorName(_req: WithUser): string | null {
+  return  null; //req.user?.name ??
 }
 
 export function getActorRole(req: WithUser): string | null {

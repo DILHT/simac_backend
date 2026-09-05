@@ -21,6 +21,10 @@ const envSchema = z.object({
   FRONTEND_URL: z.url(),
   COOKIE_DOMAIN: z.string().default("localhost"),
 
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default("SIMAC <onboarding@resend.dev>"),
+  EMAIL_FROM_NAME: z.string().default("SIMAC"),
+
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CALLBACK_URL: z.string().optional(),

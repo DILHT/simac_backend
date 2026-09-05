@@ -3,6 +3,7 @@ import app from "./server/app";
 import { env } from "./config/env";
 import { startExpirePromotionsJob } from "./server/jobs/expire-promotions.job";
 
+
 const startServer = async () => {
   try {
     await connectDB();

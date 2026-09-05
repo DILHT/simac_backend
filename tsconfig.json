@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "moduleResolution": "bundler",
     "target": "ES2022",
     "module": "es2022",
     "lib": ["ES2022"],
@@ -20,6 +21,6 @@
     "noFallthroughCasesInSwitch": true,
     "ignoreDeprecations": "6.0"
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*","src/**/*.d.ts"],
   "exclude": ["node_modules", "dist"]
 }

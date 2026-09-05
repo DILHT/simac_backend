@@ -1,0 +1,41 @@
+import { Router } from "express";
+import { validateRequest } from "@/server/middleware/validate-request";
+import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import {
+  createBlogSchema,
+  updateBlogSchema,
+  blogIdSchema,
+  blogSlugSchema,
+  listBlogsQuerySchema,
+} from "@/server/validations/blog";
+import {
+  listPublicBlogs,
+  getPublicBlogBySlug,
+  listAdminBlogs,
+  getAdminBlogById,
+  createBlog,
+  updateBlog,
+  deleteBlog,
+  publishBlog,
+  unpublishBlog,
+  uploadBlogCover,
+} from "@/server/controllers/blog/blog.controller";
+
+const blogRouter = Router();
+const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+
+// ─── Admin (must precede dynamic :slug) ──────────────────────────
+blogRouter.get("/admin", ...adminGuard, validateRequest(listBlogsQuerySchema), listAdminBlogs);
+blogRouter.get("/admin/:id", ...adminGuard, validateRequest(blogIdSchema), getAdminBlogById);
+blogRouter.post("/", ...adminGuard, validateRequest(createBlogSchema), createBlog);
+blogRouter.patch("/:id", ...adminGuard, validateRequest(updateBlogSchema), updateBlog);
+blogRouter.delete("/:id", ...adminGuard, validateRequest(blogIdSchema), deleteBlog);
+blogRouter.post("/:id/publish", ...adminGuard, validateRequest(blogIdSchema), publishBlog);
+blogRouter.post("/:id/unpublish", ...adminGuard, validateRequest(blogIdSchema), unpublishBlog);
+blogRouter.post("/:id/cover", ...adminGuard, validateRequest(blogIdSchema), uploadBlogCover);
+
+// ─── Public ──────────────────────────────────────────────────────
+blogRouter.get("/", validateRequest(listBlogsQuerySchema), listPublicBlogs);
+blogRouter.get("/:slug", validateRequest(blogSlugSchema), getPublicBlogBySlug);
+
+export default blogRouter;

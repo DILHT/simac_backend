@@ -12,7 +12,6 @@ export function getAuthUser(req: WithUser): AuthUser {
     req.user ?? {
       id: PLACEHOLDER_ACTOR_ID,
       _id: new Types.ObjectId(PLACEHOLDER_ACTOR_ID),
-      // name: "Placeholder User",
       role: "admin",
     }
   );

@@ -77,17 +77,6 @@ import {
 
 const storeRouter = Router();
 
-/**
- * Auth split for this router:
- *   PUBLIC — browsing the catalogue (categories, products, reviews, promotions),
- *            placing an order, and the payment return URL. A storefront needs
- *            these open.
- *   AUTH   — writing a review (the controller ties it to req.user and checks the
- *            reviewer actually bought the product).
- *   STAFF  — catalogue management, inventory, order administration.
- *   ADMIN  — store configuration.
- */
-
 // categories — public to browse, staff to manage
 storeRouter.get("/categories", asyncHandler(getCategories));
 storeRouter.get(
@@ -148,8 +137,6 @@ storeRouter.get(
   validateRequest(idSchema),
   asyncHandler(getProductReviews),
 );
-// createReview resolves the reviewer from req.user and verifies purchase, so it
-// needs a real session — any authenticated customer will do.
 storeRouter.post(
   "/products/:id/reviews",
   requireAuth,
@@ -169,7 +156,6 @@ storeRouter.delete(
   validateRequest(reviewParamsSchema),
   asyncHandler(deleteReview),
 );
-// Moderation — the controller additionally requires admin/manager.
 storeRouter.patch(
   "/products/:id/reviews/:reviewId/status",
   ...requireStaff,
@@ -244,9 +230,8 @@ storeRouter.put(
 storeRouter.get("/orders", ...requireStaff, asyncHandler(getOrders));
 // Public: the payment provider redirects the shopper back here by txRef.
 storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
-// NOTE: orders carry no user reference (only customerEmail), so there is no way
-// to scope this to "my own order" yet — staff-only until an ownership link
-// exists. A customer-facing order lookup needs its own endpoint keyed on txRef.
+// NOTE: orders carry no user reference (only customerEmail), so this cannot be
+// scoped to "my own order" yet. Staff-only until an ownership link exists.
 storeRouter.get(
   "/orders/:id",
   ...requireStaff,

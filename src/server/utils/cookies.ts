@@ -1,5 +1,6 @@
 import type { Response } from "express";
-import { isProd } from "@/config/env";
+import { env, isProd } from "@/config/env";
+import { expiresInToMs } from "@/server/utils/jwt";
 
 /**
  * Centralized cookie management for auth.
@@ -12,10 +13,10 @@ import { isProd } from "@/config/env";
 const ACCESS_COOKIE = "accessToken";
 const REFRESH_COOKIE = "refreshToken";
 
-// 15 minutes — must match JWT_ACCESS_EXPIRES_IN
-const ACCESS_MAX_AGE_MS = 15 * 60 * 1000;
-// 7 days — must match JWT_REFRESH_EXPIRES_IN
-const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// Derived from the JWT expiry env vars, not duplicated — hardcoding them let a
+// changed env var silently desync the cookie from the token it carries.
+const ACCESS_MAX_AGE_MS = expiresInToMs(env.JWT_ACCESS_EXPIRES_IN);
+const REFRESH_MAX_AGE_MS = expiresInToMs(env.JWT_REFRESH_EXPIRES_IN);
 
 /**
  * Base cookie options applied to BOTH access and refresh cookies.
@@ -51,16 +52,6 @@ export const setAuthCookies = (
     // The refresh cookie is only sent to /auth/refresh — limits exposure.
     // (Browser will send it on /auth/* requests because path="/auth")
     path: "/api/v1/auth",
-  });
-};
-
-/**
- * Set ONLY the access cookie (used by /auth/refresh — refresh cookie stays).
- */
-export const setAccessCookie = (res: Response, accessToken: string): void => {
-  res.cookie(ACCESS_COOKIE, accessToken, {
-    ...baseOptions(),
-    maxAge: ACCESS_MAX_AGE_MS,
   });
 };
 

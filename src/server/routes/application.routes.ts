@@ -29,7 +29,6 @@ import { publicSubmitLimiter } from "@/server/middleware/rate-limit";
 
 const applicationsRouter = Router();
 
-// ─── Public: anyone may submit an application (rate-limited) ──────
 applicationsRouter.post(
   "/music",
   publicSubmitLimiter,
@@ -43,7 +42,6 @@ applicationsRouter.post(
   asyncHandler(createArtsCultureApplication),
 );
 
-// ─── Staff: everything below reads or decides on applicant PII ────
 applicationsRouter.get(
   "/",
   ...requireStaff,

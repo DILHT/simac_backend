@@ -1,11 +1,5 @@
-/**
- * Hard ceiling on page size.
- *
- * The blog/news/gallery query schemas already cap limit at 100, but the store,
- * community, user and application list endpoints have no query validation at
- * all, so `?limit=100000000` reached the database and tried to serialise an
- * entire collection. This is the backstop for every caller regardless of route.
- */
+// Backstop for the list endpoints that have no query-schema validation, where
+// ?limit=100000000 otherwise reached the database.
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_PAGE_SIZE = 10;
 

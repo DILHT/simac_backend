@@ -140,12 +140,8 @@ export const hashToken = (token: string): string => {
 // Helpers
 // ─────────────────────────────────────────────────────────────────
 
-/**
- * Convert "7d" / "15m" / "30s" style strings to a future Date.
- * jsonwebtoken accepts these strings for expiresIn, but we also need
- * the actual Date to store alongside the refresh token in DB.
- */
-const parseExpiryToDate = (expiry: string): Date => {
+/** "7d" / "15m" / "30s" → ms. Exported so cookie lifetimes derive from the same env values. */
+export const expiresInToMs = (expiry: string): number => {
   const match = /^(\d+)([smhd])$/.exec(expiry);
   if (!match) {
     throw new Error(`Invalid expiry format: ${expiry}. Use e.g. "7d", "15m"`);
@@ -157,6 +153,13 @@ const parseExpiryToDate = (expiry: string): Date => {
     h: 60 * 60 * 1000,
     d: 24 * 60 * 60 * 1000,
   };
-  const ms = Number(amount) * multipliers[unit];
-  return new Date(Date.now() + ms);
+  return Number(amount) * multipliers[unit];
 };
+
+/**
+ * Convert "7d" / "15m" / "30s" style strings to a future Date.
+ * jsonwebtoken accepts these strings for expiresIn, but we also need
+ * the actual Date to store alongside the refresh token in DB.
+ */
+const parseExpiryToDate = (expiry: string): Date =>
+  new Date(Date.now() + expiresInToMs(expiry));

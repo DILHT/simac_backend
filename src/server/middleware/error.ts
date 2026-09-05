@@ -29,9 +29,7 @@ export const errorHandler = (
     });
   }
 
-  // Upload failures are the caller's problem, not a server fault. Without this
-  // a 6MB image fell through to the 500 branch and reported "Internal Server
-  // Error" instead of telling the user the file was too big.
+  // Upload failures are the caller's problem — without this they hit the 500 branch.
   if (err instanceof MulterError) {
     const mapped = MULTER_MESSAGES[err.code] ?? {
       status: 400,

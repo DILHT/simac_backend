@@ -8,6 +8,7 @@ import {
 } from "@/server/validations/settings";
 import {
   getSettings,
+  getAdminSettings,
   updateSettings,
   setCustomSetting,
   deleteCustomSetting,
@@ -17,10 +18,11 @@ const settingsRouter = Router();
 // Shared guard — see @/types/roles for who these cover.
 const adminGuard = requireManagement;
 
-// Public
 settingsRouter.get("/", getSettings);
 
 // Admin (only admin/manager — settings are sensitive, not for general staff)
+// Registered before "/" variants that could shadow it.
+settingsRouter.get("/admin", ...adminGuard, getAdminSettings);
 settingsRouter.patch(
   "/",
   ...adminGuard,

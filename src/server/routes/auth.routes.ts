@@ -39,12 +39,8 @@ import { passport } from "@/config/passport";
 const authRouter = Router();
 
 /**
- * Every public endpoint here is rate-limited by IP.
- *
- * The controller-side protections are per-ACCOUNT (login lockout, OTP attempt
- * counter) and so do nothing against an attacker who spreads attempts across
- * many accounts, or who resets a counter by requesting a fresh code. These
- * limiters cover that gap. They rely on `trust proxy` being set in app.ts.
+ * Public endpoints are rate-limited by IP: the controller-side protections are
+ * per-account and miss attacks spread across many accounts. Needs `trust proxy`.
  */
 authRouter.post(
   "/register",

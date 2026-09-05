@@ -210,8 +210,6 @@ export const updateBlog = asyncHandler(async (req: Request, res: Response) => {
 
 export const deleteBlog = asyncHandler(async (req: Request, res: Response) => {
   const blog = await findBlogOrFail(req.params.id);
-  // Best-effort: deleteFromCloudinary swallows its own errors, so a hiccup in
-  // asset cleanup never blocks deletion of the record.
   if (blog.coverImage?.publicId) {
     await deleteFromCloudinary(blog.coverImage.publicId);
   }

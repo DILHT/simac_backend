@@ -105,10 +105,8 @@ export const updateUser = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as UpdateUserDTO;
 
-    // Build the update from named fields rather than spreading the request body.
-    // validateRequest now strips unknown keys, but this handler feeds `$set`
-    // directly, so it must not depend on upstream stripping to stay safe:
-    // role, status and isActive are only ever settable via updateUserRole.
+    // Named fields, not a spread: this feeds `$set` directly and must not rely on
+    // upstream stripping. role/status/isActive are settable only via updateUserRole.
     const updateBody: UpdateUserDTO = {};
     if (body.firstName !== undefined) updateBody.firstName = body.firstName;
     if (body.lastName !== undefined) updateBody.lastName = body.lastName;
@@ -153,18 +151,12 @@ export const updateUser = asyncHandler(
   },
 );
 
-/**
- * PATCH /users/:id/role — admin-only privilege changes.
- *
- * Split out of updateUser so that role/status/isActive can never ride along on a
- * profile edit. Guarded by requireAdmin at the route.
- */
+/** PATCH /users/:id/role — split from updateUser so privileges can't ride along on a profile edit. */
 export const updateUserRole = asyncHandler(async (req: Request, res: Response) => {
   const actor = getAuthUser(req);
   const body = req.body as UpdateUserRoleDTO;
 
-  // An admin demoting or suspending themselves would lock the last admin out of
-  // the panel with no way back in. Refuse rather than let it happen.
+  // Guards against the last admin locking themselves out.
   if (actor.id === req.params.id) {
     throw new ApiError(400, "You cannot change your own role or status");
   }
@@ -177,8 +169,7 @@ export const updateUserRole = asyncHandler(async (req: Request, res: Response) =
 
   if (!user) throw new ApiError(404, "User not found");
 
-  // Privilege changes must not leave old sessions alive with the old role: the
-  // access token embeds the role, and /auth/refresh would keep minting new ones.
+  // The access token embeds the role, and /auth/refresh would keep minting new ones.
   if (body.role !== undefined || body.status !== undefined || body.isActive === false) {
     await UserModel.updateOne({ _id: user._id }, { $set: { refreshTokens: [] } });
   }

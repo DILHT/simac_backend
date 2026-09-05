@@ -47,14 +47,6 @@ import { updateUserRoleSchema } from "../validations/user/user.validation";
 
 const userRouter = Router();
 
-/**
- * EVERY route in this router is privileged — it exposes the user table, the
- * audit trail, and the role/permission definitions. Nothing here is public.
- *
- * Reads are staff-and-above; anything that mutates a user, role or permission
- * is admin-only.
- */
-
 // Activity logs — reading the audit trail is staff; writing entries is admin.
 userRouter.get(
   "/activity-logs",
@@ -103,8 +95,6 @@ userRouter.patch(
   validateRequest(updateUserSchema),
   asyncHandler(updateUser),
 );
-// Privilege changes are deliberately a separate, admin-only endpoint so that
-// role/status can never ride along on a profile edit.
 userRouter.patch(
   "/users/:id/role",
   ...requireAdmin,

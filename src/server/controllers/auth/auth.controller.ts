@@ -553,10 +553,6 @@ export const refresh = asyncHandler(async (req: Request, res: Response) => {
   });
 });
 
-// function verifyOtpHash(otp: VerifyOtpDTO, otpHash: string) {
-//   throw new Error("Function not implemented.");
-// }
-
 // ─── Forgot Password ─────────────────────────────────────────────
 export const forgotPassword = asyncHandler(
   async (req: Request, res: Response) => {
@@ -914,9 +910,8 @@ export const googleCallback = asyncHandler(
       $or: [{ googleId }, { email }],
     }).select("+refreshTokens");
 
-    // SECURITY: check suspension BEFORE any linking or activation below.
-    // Linking sets emailVerified and can activate a pending account, so running
-    // it first would let a suspended user reactivate themselves via Google.
+    // SECURITY: before linking — linking can activate an account, so checking
+    // after would let a suspended user reactivate themselves via Google.
     if (user && user.status === "suspended") {
       return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
     }
@@ -937,12 +932,9 @@ export const googleCallback = asyncHandler(
         googleId,
       });
     } else if (!user.googleId) {
-      // Case b: link Google to existing password account.
-      // A "pending" account here is one that registered but never entered its
-      // emailed code. Google has now proved ownership of the same address, so
-      // activate it — the same reasoning as setPassword. An account that is
-      // deactivated (isActive false while NOT pending) is left alone: that is an
-      // administrative decision, not an unfinished signup.
+      // Case b: link Google to existing password account. "pending" means signup
+      // was never completed and Google has now proved the address, so activate.
+      // A deactivated account is left alone — that was an admin decision.
       const finishingSignup = user.status === "pending";
       await UserModel.updateOne(
         { _id: user._id },
@@ -960,10 +952,8 @@ export const googleCallback = asyncHandler(
     }
     // Case a: user.googleId exists — proceed to issue tokens
 
-    // Fail closed: the password path already refuses unverified and inactive
-    // accounts, and this path must agree with it. Previously only "suspended"
-    // was checked here, so a deactivated user could still get a full session by
-    // signing in with Google.
+    // Fail closed, matching the password path — checking only "suspended" let a
+    // deactivated user get a full session via Google.
     if (!user.isActive || user.status !== "active") {
       return res.redirect(`${env.FRONTEND_URL}/sign-in?error=account_inactive`);
     }

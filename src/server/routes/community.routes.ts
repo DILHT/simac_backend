@@ -61,13 +61,9 @@ import { publicSubmitLimiter } from "../middleware/rate-limit";
 const communityRouter = Router();
 
 /**
- * Auth split for this router:
- *   PUBLIC  — giving money/goods, volunteering, viewing affiliates, and the
- *             PayChangu payment return + webhook (the webhook authenticates
- *             itself with an HMAC signature, not a session).
- *   STAFF   — every read of a donor, volunteer or in-kind record, and every
- *             review/approval action. These carry names, emails and phone
- *             numbers and must never have been public.
+ * PUBLIC: giving, volunteering, affiliates, and the PayChangu return/webhook
+ * (the webhook authenticates by HMAC, not session).
+ * STAFF: every read of donor/volunteer/in-kind records and all review actions.
  */
 
 // Money donations — static/specific routes must come before /:id

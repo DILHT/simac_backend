@@ -12,7 +12,7 @@ import {
   applyPromotionPricing,
 } from "@/server/utils/store.utils";
 import slugify from "slugify";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeProductImages } from "@/server/utils/image";
 import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import type { IProductImage } from "@/types/store.types";
@@ -77,7 +77,7 @@ export const createProduct = asyncHandler(
       product = await ProductModel.create({
         ...body,
         slug,
-        createdBy: getActorId(req),
+        createdBy: getRequiredActorId(req),
         images: normalizeProductImages(images),
       });
     } catch (err: unknown) {

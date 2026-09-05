@@ -7,7 +7,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeOptionalString } from "@/server/utils/string.utils";
 import { createStudentAccount } from "@/server/utils/application.utils";
 
@@ -101,7 +101,7 @@ async function updateApplicationState(
     reviewNotes === null
       ? null
       : (normalizeOptionalString(reviewNotes) ?? application.reviewNotes);
-  application.reviewedBy = new Types.ObjectId(getActorId(req));
+  application.reviewedBy = new Types.ObjectId(getRequiredActorId(req));
   application.reviewedAt = new Date();
 
   await application.save();
@@ -317,7 +317,7 @@ export const approveApplication = asyncHandler(
         ? null
         : (normalizeOptionalString(body.reviewNotes) ??
           application.reviewNotes);
-    application.reviewedBy = new Types.ObjectId(getActorId(req));
+    application.reviewedBy = new Types.ObjectId(getRequiredActorId(req));
     application.reviewedAt = new Date();
 
     if (createdUser) {

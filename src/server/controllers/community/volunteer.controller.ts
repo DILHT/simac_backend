@@ -6,7 +6,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeOptionalString } from "@/server/utils/string.utils";
 import type {
   CreateVolunteerDTO,
@@ -79,7 +79,7 @@ async function updateVolunteerState(
           volunteer.assignedArea);
   }
 
-  volunteer.reviewedBy = new Types.ObjectId(getActorId(req));
+  volunteer.reviewedBy = new Types.ObjectId(getRequiredActorId(req));
   volunteer.reviewedAt = new Date();
 
   await volunteer.save();

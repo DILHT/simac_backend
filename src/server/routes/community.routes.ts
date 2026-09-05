@@ -55,11 +55,25 @@ import {
   updateInKindDonationStatus,
 } from "../controllers/community/in-kind-donation.controller";
 
+import { requireStaff } from "../middleware/auth.middleware";
+import { publicSubmitLimiter } from "../middleware/rate-limit";
+
 const communityRouter = Router();
+
+/**
+ * Auth split for this router:
+ *   PUBLIC  — giving money/goods, volunteering, viewing affiliates, and the
+ *             PayChangu payment return + webhook (the webhook authenticates
+ *             itself with an HMAC signature, not a session).
+ *   STAFF   — every read of a donor, volunteer or in-kind record, and every
+ *             review/approval action. These carry names, emails and phone
+ *             numbers and must never have been public.
+ */
 
 // Money donations — static/specific routes must come before /:id
 communityRouter.get(
   "/donations",
+  ...requireStaff,
   validateRequest(donationListQuerySchema),
   asyncHandler(getDonations),
 );
@@ -82,35 +96,43 @@ communityRouter.post(
 // to win before ":id" can swallow it and reject it as a malformed ObjectId.
 communityRouter.get(
   "/donations/in-kind",
+  ...requireStaff,
   validateRequest(inKindDonationListQuerySchema),
   asyncHandler(getInKindDonations),
 );
+// Public: anyone may offer goods (rate-limited)
 communityRouter.post(
   "/donations/in-kind",
+  publicSubmitLimiter,
   validateRequest(createInKindDonationSchema),
   asyncHandler(createInKindDonation),
 );
 communityRouter.get(
   "/donations/in-kind/:id",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(getInKindDonationById),
 );
 communityRouter.patch(
   "/donations/in-kind/:id/status",
+  ...requireStaff,
   validateRequest(updateInKindDonationStatusSchema),
   asyncHandler(updateInKindDonationStatus),
 );
 communityRouter.patch(
   "/donations/in-kind/:id/notes",
+  ...requireStaff,
   validateRequest(updateInKindDonationNotesSchema),
   asyncHandler(updateInKindDonationNotes),
 );
 
 communityRouter.get(
   "/donations/:id",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(getDonationById),
 );
+// Public: anyone may donate
 communityRouter.post(
   "/donations",
   validateRequest(createDonationSchema),
@@ -118,11 +140,12 @@ communityRouter.post(
 );
 communityRouter.put(
   "/donations/:id",
+  ...requireStaff,
   validateRequest(updateDonationSchema),
   asyncHandler(updateDonation),
 );
 
-// Affiliates
+// Affiliates — public to read (they appear on the site), staff to change
 communityRouter.get("/affiliates", asyncHandler(getAffiliates));
 communityRouter.get(
   "/affiliates/:id",
@@ -131,12 +154,14 @@ communityRouter.get(
 );
 communityRouter.post(
   "/affiliates",
+  ...requireStaff,
   uploadSingle("logo"),
   validateRequest(createAffiliateSchema),
   asyncHandler(createAffiliate),
 );
 communityRouter.put(
   "/affiliates/:id",
+  ...requireStaff,
   uploadSingle("logo"),
   validateRequest(updateAffiliateSchema),
   asyncHandler(updateAffiliate),
@@ -145,46 +170,56 @@ communityRouter.put(
 // Volunteers
 communityRouter.get(
   "/volunteers",
+  ...requireStaff,
   validateRequest(volunteerListQuerySchema),
   asyncHandler(getVolunteers),
 );
 communityRouter.get(
   "/volunteers/:id",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(getVolunteerById),
 );
+// Public: anyone may apply to volunteer (rate-limited)
 communityRouter.post(
   "/volunteers",
+  publicSubmitLimiter,
   validateRequest(createVolunteerSchema),
   asyncHandler(createVolunteer),
 );
 communityRouter.patch(
   "/volunteers/:id/review",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(startVolunteerReview),
 );
 communityRouter.patch(
   "/volunteers/:id/approve",
+  ...requireStaff,
   validateRequest(approveVolunteerSchema),
   asyncHandler(approveVolunteer),
 );
 communityRouter.patch(
   "/volunteers/:id/reject",
+  ...requireStaff,
   validateRequest(rejectVolunteerSchema),
   asyncHandler(rejectVolunteer),
 );
 communityRouter.patch(
   "/volunteers/:id/activate",
+  ...requireStaff,
   validateRequest(activateVolunteerSchema),
   asyncHandler(activateVolunteer),
 );
 communityRouter.patch(
   "/volunteers/:id/deactivate",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(deactivateVolunteer),
 );
 communityRouter.patch(
   "/volunteers/:id/notes",
+  ...requireStaff,
   validateRequest(updateVolunteerNotesSchema),
   asyncHandler(updateVolunteerNotes),
 );

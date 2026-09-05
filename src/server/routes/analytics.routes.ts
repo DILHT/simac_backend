@@ -9,6 +9,7 @@ import {
   getCommunityAnalytics,
   getRecentActivity,
 } from "../controllers/analytics.controller";
+import { requireStaff } from "../middleware/auth.middleware";
 
 const analyticsRouter = Router();
 
@@ -21,6 +22,8 @@ const analyticsRateLimit = rateLimit({
 });
 
 analyticsRouter.use(analyticsRateLimit);
+
+analyticsRouter.use(...requireStaff);
 
 analyticsRouter.get("/overview", asyncHandler(getOverviewStats));
 analyticsRouter.get("/store", asyncHandler(getStoreAnalytics));

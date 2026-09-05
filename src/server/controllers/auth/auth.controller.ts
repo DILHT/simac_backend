@@ -85,6 +85,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     emailVerified: false,
     authProvider: "local",
     otpHash,
+    otpExpiresAt: otpExpiryDate(),
     otpAttempts: 0,
     otpLastSentAt: new Date(),
   });

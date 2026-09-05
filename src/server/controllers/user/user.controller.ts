@@ -3,7 +3,9 @@ import { UserModel } from "@/server/models/user";
 import type {
   CreateUserDTO,
   UpdateUserDTO,
+  UpdateUserRoleDTO,
 } from "@/server/validations/user/user.validation";
+import { getAuthUser } from "@/server/utils/request.utils";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
@@ -22,7 +24,7 @@ export const getUsers = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: "Users fetched successfully",
-    data: users,
+    data: users.map((u) => u.toSafeObject()),
     meta: getPaginationMeta(total, page, limit),
   });
 });
@@ -35,7 +37,7 @@ export const getUserById = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: "User fetched successfully",
-    data: user,
+    data: user.toSafeObject(),
   });
 });
 
@@ -94,7 +96,7 @@ export const createUser = asyncHandler(
     sendResponse(res, {
       statusCode: 201,
       message: "User created successfully",
-      data: user,
+      data: user.toSafeObject(),
     });
   },
 );
@@ -138,10 +140,55 @@ export const updateUser = asyncHandler(
     sendResponse(res, {
       statusCode: 200,
       message: "User updated successfully",
-      data: user,
+      data: user.toSafeObject(),
     });
   },
 );
+
+/**
+ * PATCH /users/:id/role — admin-only privilege changes.
+ *
+ * Split out of updateUser so that role/status/isActive can never ride along on a
+ * profile edit. Guarded by requireAdmin at the route.
+ */
+export const updateUserRole = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getAuthUser(req);
+  const body = req.body as UpdateUserRoleDTO;
+
+  // An admin demoting or suspending themselves would lock the last admin out of
+  // the panel with no way back in. Refuse rather than let it happen.
+  if (actor.id === req.params.id) {
+    throw new ApiError(400, "You cannot change your own role or status");
+  }
+
+  const user = await UserModel.findByIdAndUpdate(
+    req.params.id,
+    { $set: body },
+    { new: true, runValidators: true },
+  );
+
+  if (!user) throw new ApiError(404, "User not found");
+
+  // Privilege changes must not leave old sessions alive with the old role: the
+  // access token embeds the role, and /auth/refresh would keep minting new ones.
+  if (body.role !== undefined || body.status !== undefined || body.isActive === false) {
+    await UserModel.updateOne({ _id: user._id }, { $set: { refreshTokens: [] } });
+  }
+
+  await logActivity({
+    action: "UPDATE_ROLE",
+    resource: "USER",
+    resourceId: user._id.toString(),
+    description: `Privileges changed for ${user.email}: ${JSON.stringify(body)}`,
+    req,
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "User privileges updated successfully",
+    data: user.toSafeObject(),
+  });
+});
 
 export const deleteUser = asyncHandler(async (req, res) => {
   const user = await UserModel.findByIdAndDelete(req.params.id);

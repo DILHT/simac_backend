@@ -24,61 +24,72 @@ import {
   rejectApplication,
   updateApplicationStatus,
 } from "@/server/controllers/application/application.controller";
+import { requireStaff } from "@/server/middleware/auth.middleware";
+import { publicSubmitLimiter } from "@/server/middleware/rate-limit";
 
 const applicationsRouter = Router();
 
-// List
-applicationsRouter.get(
-  "/",
-  validateRequest(applicationListQuerySchema),
-  asyncHandler(getApplications),
-);
-applicationsRouter.get(
-  "/music",
-  validateRequest(applicationListQuerySchema),
-  asyncHandler(getMusicApplications),
-);
-applicationsRouter.get(
-  "/arts-culture",
-  validateRequest(applicationListQuerySchema),
-  asyncHandler(getArtsCultureApplications),
-);
-
-// Create
+// ─── Public: anyone may submit an application (rate-limited) ──────
 applicationsRouter.post(
   "/music",
+  publicSubmitLimiter,
   validateRequest(createMusicApplicationSchema),
   asyncHandler(createMusicApplication),
 );
 applicationsRouter.post(
   "/arts-culture",
+  publicSubmitLimiter,
   validateRequest(createArtsCultureApplicationSchema),
   asyncHandler(createArtsCultureApplication),
 );
 
-// Review / detail
+// ─── Staff: everything below reads or decides on applicant PII ────
+applicationsRouter.get(
+  "/",
+  ...requireStaff,
+  validateRequest(applicationListQuerySchema),
+  asyncHandler(getApplications),
+);
+applicationsRouter.get(
+  "/music",
+  ...requireStaff,
+  validateRequest(applicationListQuerySchema),
+  asyncHandler(getMusicApplications),
+);
+applicationsRouter.get(
+  "/arts-culture",
+  ...requireStaff,
+  validateRequest(applicationListQuerySchema),
+  asyncHandler(getArtsCultureApplications),
+);
+
 applicationsRouter.get(
   "/:id",
+  ...requireStaff,
   validateRequest(idSchema),
   asyncHandler(getApplicationById),
 );
 applicationsRouter.patch(
   "/:id/status",
+  ...requireStaff,
   validateRequest(updateApplicationStatusSchema),
   asyncHandler(updateApplicationStatus),
 );
 applicationsRouter.post(
   "/:id/approve",
+  ...requireStaff,
   validateRequest(approveApplicationSchema),
   asyncHandler(approveApplication),
 );
 applicationsRouter.post(
   "/:id/reject",
+  ...requireStaff,
   validateRequest(reviewApplicationSchema),
   asyncHandler(rejectApplication),
 );
 applicationsRouter.post(
   "/:id/on-hold",
+  ...requireStaff,
   validateRequest(reviewApplicationSchema),
   asyncHandler(holdApplication),
 );

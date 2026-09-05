@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType, type Types } from "mongoose";
+import { ALL_ROLES } from "@/types/roles";
 
 const UserSchema = new Schema(
   {
@@ -29,7 +30,7 @@ const UserSchema = new Schema(
       type: String,
       required: [true, "Role is required"],
       enum: {
-        values: ["admin", "manager", "staff", "customer", "student"],
+        values: ALL_ROLES,
         message: "Role must be admin, manager, staff, or customer",
       },
       index: true,

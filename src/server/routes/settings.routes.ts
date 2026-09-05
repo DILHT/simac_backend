@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireManagement } from "@/server/middleware/auth.middleware";
 import {
   updateSettingsSchema,
   setCustomSettingSchema,
@@ -14,7 +14,8 @@ import {
 } from "@/server/controllers/settings/settings.controller";
 
 const settingsRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireManagement;
 
 // Public
 settingsRouter.get("/", getSettings);

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireStaff } from "@/server/middleware/auth.middleware";
 import {
   createBlogSchema,
   updateBlogSchema,
@@ -23,7 +23,8 @@ import {
 import { imageUpload } from "../middleware/upload";
 
 const blogRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireStaff;
 
 // ─── Admin (must precede dynamic :slug) ──────────────────────────
 blogRouter.get("/admin", ...adminGuard, validateRequest(listBlogsQuerySchema), listAdminBlogs);

@@ -21,6 +21,17 @@ const envSchema = z.object({
   FRONTEND_URL: z.url(),
   COOKIE_DOMAIN: z.string().default("localhost"),
 
+  /**
+   * Number of reverse proxies in front of the app (Render/Railway/nginx = 1).
+   *
+   * Express needs this to read the real client IP out of X-Forwarded-For. Left
+   * at 0, every request appears to come from the proxy, which silently merges
+   * all callers into one rate-limit bucket and records the proxy's IP in the
+   * audit log. Only set it as high as the number of proxies you actually
+   * control — each extra hop is one more that can spoof a client IP.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default("SIMAC <onboarding@resend.dev>"),
   EMAIL_FROM_NAME: z.string().default("SIMAC"),

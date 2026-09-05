@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireStaff } from "@/server/middleware/auth.middleware";
 import {
   createNewsSchema,
   updateNewsSchema,
@@ -23,7 +23,8 @@ import {
 import { imageUpload } from "../middleware/upload";
 
 const newsRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireStaff;
 
 newsRouter.get("/admin", ...adminGuard, validateRequest(listNewsQuerySchema), listAdminNews);
 newsRouter.get("/admin/:id", ...adminGuard, validateRequest(newsIdSchema), getAdminNewsById);

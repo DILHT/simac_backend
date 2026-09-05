@@ -26,24 +26,78 @@ import {
   googleCallback,
   verifyLoginOtpHandler,
 } from "@/server/controllers/auth/auth.controller";
-import { requireAuth, requireRole } from "../middleware/auth.middleware";
+import { requireAuth, requireAdmin } from "../middleware/auth.middleware";
+import {
+  loginLimiter,
+  registerLimiter,
+  otpLimiter,
+  passwordResetLimiter,
+  refreshLimiter,
+} from "../middleware/rate-limit";
 import { passport } from "@/config/passport";
 
 const authRouter = Router();
 
-//public
-authRouter.post("/register", validateRequest(registerSchema), register);
-authRouter.post("/verify-otp", validateRequest(verifyOtpSchema), verifyOtpHandler);
-authRouter.post("/resend-otp", validateRequest(resendOtpSchema), resendOtp);
-authRouter.post("/login", validateRequest(loginSchema), login);
-authRouter.post("/login/verify-otp", validateRequest(verifyLoginOtpSchema), verifyLoginOtpHandler);
-authRouter.post("/refresh", refresh);
-authRouter.post("/forgot-password",validateRequest(forgotPasswordSchema),forgotPassword,);
-authRouter.post("/reset-password",validateRequest(resetPasswordSchema),resetPassword,);
-authRouter.post("/set-password",validateRequest(setPasswordSchema),setPassword,);
+/**
+ * Every public endpoint here is rate-limited by IP.
+ *
+ * The controller-side protections are per-ACCOUNT (login lockout, OTP attempt
+ * counter) and so do nothing against an attacker who spreads attempts across
+ * many accounts, or who resets a counter by requesting a fresh code. These
+ * limiters cover that gap. They rely on `trust proxy` being set in app.ts.
+ */
+authRouter.post(
+  "/register",
+  registerLimiter,
+  validateRequest(registerSchema),
+  register,
+);
+authRouter.post(
+  "/verify-otp",
+  otpLimiter,
+  validateRequest(verifyOtpSchema),
+  verifyOtpHandler,
+);
+authRouter.post(
+  "/resend-otp",
+  otpLimiter,
+  validateRequest(resendOtpSchema),
+  resendOtp,
+);
+authRouter.post("/login", loginLimiter, validateRequest(loginSchema), login);
+authRouter.post(
+  "/login/verify-otp",
+  otpLimiter,
+  validateRequest(verifyLoginOtpSchema),
+  verifyLoginOtpHandler,
+);
+authRouter.post("/refresh", refreshLimiter, refresh);
+authRouter.post(
+  "/forgot-password",
+  passwordResetLimiter,
+  validateRequest(forgotPasswordSchema),
+  forgotPassword,
+);
+authRouter.post(
+  "/reset-password",
+  passwordResetLimiter,
+  validateRequest(resetPasswordSchema),
+  resetPassword,
+);
+authRouter.post(
+  "/set-password",
+  passwordResetLimiter,
+  validateRequest(setPasswordSchema),
+  setPassword,
+);
 
 // Admin only
-authRouter.post("/admin/invite",requireAuth,requireRole("admin"),validateRequest(inviteUserSchema),inviteUser,);
+authRouter.post(
+  "/admin/invite",
+  ...requireAdmin,
+  validateRequest(inviteUserSchema),
+  inviteUser,
+);
 
 // Google OAuth — start
 authRouter.get("/google",passport.authenticate("google", {scope: ["profile", "email"],session: false,}),);

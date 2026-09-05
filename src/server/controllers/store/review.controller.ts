@@ -13,6 +13,7 @@ import type {
 } from "@/server/validations/store";
 import { sanitizeMetadata } from "@/server/utils/string.utils";
 import { getAuthUser } from "@/server/utils/request.utils";
+import { isManagement } from "@/types/roles";
 
 export const getProductReviews = asyncHandler(
   async (req: Request, res: Response) => {
@@ -154,7 +155,7 @@ export const deleteReview = asyncHandler(
     if (!review) throw new ApiError(404, "Review not found");
 
     const isOwner = review.user.toString() === authUser.id;
-    const isAdmin = authUser.role === "admin" || authUser.role === "manager";
+    const isAdmin = isManagement(authUser.role);
 
     if (!isOwner && !isAdmin) {
       throw new ApiError(
@@ -186,7 +187,7 @@ export const removeReview = asyncHandler(
     const authUser = getAuthUser(req);
     const { id, reviewId } = req.params as Record<string, string>;
 
-    const isAdmin = authUser.role === "admin" || authUser.role === "manager";
+    const isAdmin = isManagement(authUser.role);
     if (!isAdmin) throw new ApiError(403, "Admin access required");
 
     const review = await ReviewModel.findOneAndUpdate(

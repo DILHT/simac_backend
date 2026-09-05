@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireStaff } from "@/server/middleware/auth.middleware";
 import { imageUpload } from "@/server/middleware/upload";
 import {
   createGalleryImageSchema,
@@ -18,7 +18,8 @@ import {
 } from "@/server/controllers/gallery/gallery.controller";
 
 const galleryRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireStaff;
 
 // Admin (specific paths before none needed; no :slug here so order is simpler)
 galleryRouter.get(

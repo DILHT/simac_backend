@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireStaff } from "@/server/middleware/auth.middleware";
 import { publicSubmitLimiter } from "@/server/middleware/rate-limit";
 import {
   createEnquirySchema,
@@ -18,7 +18,8 @@ import {
 } from "@/server/controllers/enquiry/enquiry.controller";
 
 const enquiryRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireStaff;
 
 // Public submit (rate-limited)
 enquiryRouter.post(

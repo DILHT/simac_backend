@@ -40,6 +40,7 @@ import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_
 import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
+import { ROLES } from "@/types/roles";
 
 // ─── Tunables ─────────────────────────────────────────────────────
 const MAX_FAILED_LOGINS = 5;
@@ -79,7 +80,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     email: body.email,
     password: passwordHash,
     phone: body.phone ?? null,
-    role: "customer", // SERVER-ASSIGNED — never trust client
+    role: ROLES.CUSTOMER, // SERVER-ASSIGNED — never trust client
     status: "pending", // becomes "active" after OTP (Slice 4)
     isActive: false,
     emailVerified: false,
@@ -913,6 +914,13 @@ export const googleCallback = asyncHandler(
       $or: [{ googleId }, { email }],
     }).select("+refreshTokens");
 
+    // SECURITY: check suspension BEFORE any linking or activation below.
+    // Linking sets emailVerified and can activate a pending account, so running
+    // it first would let a suspended user reactivate themselves via Google.
+    if (user && user.status === "suspended") {
+      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
+    }
+
     if (!user) {
       // Case c: brand new user
       user = await UserModel.create({
@@ -921,7 +929,7 @@ export const googleCallback = asyncHandler(
         email,
         password: null,
         avatar,
-        role: "customer",
+        role: ROLES.CUSTOMER,
         status: "active",
         isActive: true,
         emailVerified: true, // Google already verified the email
@@ -929,7 +937,13 @@ export const googleCallback = asyncHandler(
         googleId,
       });
     } else if (!user.googleId) {
-      // Case b: link Google to existing password account
+      // Case b: link Google to existing password account.
+      // A "pending" account here is one that registered but never entered its
+      // emailed code. Google has now proved ownership of the same address, so
+      // activate it — the same reasoning as setPassword. An account that is
+      // deactivated (isActive false while NOT pending) is left alone: that is an
+      // administrative decision, not an unfinished signup.
+      const finishingSignup = user.status === "pending";
       await UserModel.updateOne(
         { _id: user._id },
         {
@@ -937,6 +951,7 @@ export const googleCallback = asyncHandler(
             googleId,
             emailVerified: true, // Google verifies the email
             avatar: user.avatar ?? avatar,
+            ...(finishingSignup && { status: "active", isActive: true }),
           },
         },
       );
@@ -945,8 +960,12 @@ export const googleCallback = asyncHandler(
     }
     // Case a: user.googleId exists — proceed to issue tokens
 
-    if (user.status === "suspended") {
-      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
+    // Fail closed: the password path already refuses unverified and inactive
+    // accounts, and this path must agree with it. Previously only "suspended"
+    // was checked here, so a deactivated user could still get a full session by
+    // signing in with Google.
+    if (!user.isActive || user.status !== "active") {
+      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=account_inactive`);
     }
 
     // Issue tokens (same as login)

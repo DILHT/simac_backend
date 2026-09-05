@@ -15,11 +15,38 @@ import { passport } from "@/config/passport";
 
 const app: Application = express();
 
+/**
+ * Trust the reverse proxy so req.ip is the real client, not the proxy.
+ *
+ * Everything IP-keyed depends on this: the rate limiters, lastLoginIp, and the
+ * activity log. Behind a proxy with this unset, all traffic shares one bucket
+ * and one visitor can exhaust the quota for everybody.
+ *
+ * Deliberately NOT `true` (trust every hop) — that lets any caller spoof their
+ * IP with an X-Forwarded-For header and walk straight past the rate limiters.
+ */
+if (env.TRUST_PROXY_HOPS > 0) {
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
+} else if (isProd) {
+  console.warn(
+    "⚠️  TRUST_PROXY_HOPS is 0 in production. If the app sits behind a proxy, " +
+      "rate limiting is shared across all clients and audit IPs are wrong. " +
+      "Set it to the number of proxies in front of the app (usually 1).",
+  );
+}
+
 //security & parsing
 app.use(helmet());
+// Dev origins are added only outside production — with credentials:true, leaving
+// localhost allowed in prod lets a page on any developer's machine make
+// credentialed calls against live data.
+const allowedOrigins = isProd
+  ? [env.FRONTEND_URL]
+  : [env.FRONTEND_URL, "http://localhost:3000", "http://localhost:5173"];
+
 app.use(
   cors({
-    origin: [env.FRONTEND_URL, "http://localhost:3000"],
+    origin: allowedOrigins,
     credentials: true,
   }),
 );

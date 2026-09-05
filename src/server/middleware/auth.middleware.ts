@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { ApiError } from "@/server/utils/ApiError";
 import { verifyAccessToken } from "@/server/utils/jwt";
 import { COOKIE_NAMES } from "@/server/utils/cookies";
+import { ROLES, STAFF_ROLES, MANAGEMENT_ROLES } from "@/types/roles";
 
 /**
  * requireAuth — reads access token from cookie, verifies, attaches req.user.
@@ -66,12 +67,18 @@ export const requireRole =
 /**
  * Convenience wrapper for the most common case: admin-only.
  */
-export const requireAdmin = [requireAuth, requireRole("admin")];
+export const requireAdmin = [requireAuth, requireRole(ROLES.ADMIN)];
 
 /**
  * Staff and above (admin, manager, staff).
  */
-export const requireStaff = [
+export const requireStaff = [requireAuth, requireRole(...STAFF_ROLES)];
+
+/**
+ * Admin and manager — for settings, user administration and moderation.
+ * Deliberately excludes plain staff.
+ */
+export const requireManagement = [
   requireAuth,
-  requireRole("admin", "manager", "staff"),
+  requireRole(...MANAGEMENT_ROLES),
 ];

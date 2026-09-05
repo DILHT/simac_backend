@@ -105,7 +105,15 @@ export const updateUser = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as UpdateUserDTO;
 
-    let updateBody: UpdateUserDTO = body;
+    // Build the update from named fields rather than spreading the request body.
+    // validateRequest now strips unknown keys, but this handler feeds `$set`
+    // directly, so it must not depend on upstream stripping to stay safe:
+    // role, status and isActive are only ever settable via updateUserRole.
+    const updateBody: UpdateUserDTO = {};
+    if (body.firstName !== undefined) updateBody.firstName = body.firstName;
+    if (body.lastName !== undefined) updateBody.lastName = body.lastName;
+    if (body.phone !== undefined) updateBody.phone = body.phone;
+    if (body.avatar !== undefined) updateBody.avatar = body.avatar;
 
     if (req.file) {
       const result = await uploadToCloudinary(req.file.buffer, {
@@ -118,7 +126,7 @@ export const updateUser = asyncHandler(
           { width: 400, height: 400, crop: "fill", gravity: "face" },
         ],
       });
-      updateBody = { ...body, avatar: result.secure_url };
+      updateBody.avatar = result.secure_url;
     }
 
     const user = await UserModel.findByIdAndUpdate(

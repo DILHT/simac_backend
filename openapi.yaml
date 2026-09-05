@@ -1,0 +1,2506 @@
+openapi: 3.1.0
+info:
+  title: SIMAC Backend API
+  version: 1.0.0
+  description: |
+    REST API for the SIMAC website backend.
+
+    **Authentication**: All protected endpoints use cookie-based JWT auth. After login or
+    registration/OTP-verify, the server sets two httpOnly cookies:
+    - `accessToken` — short-lived JWT (used for authentication)
+    - `refreshToken` — long-lived JWT (used by `POST /auth/refresh`)
+
+    Send requests with `credentials: include` (browser) or `withCredentials: true` (axios).
+
+servers:
+  - url: /api/v1
+    description: Current server
+
+tags:
+  - name: health
+    description: Server health check
+  - name: auth
+    description: Registration, login, OTP, password reset, Google OAuth
+  - name: blogs
+    description: Blog posts (public read + admin write)
+  - name: news
+    description: News articles (public read + admin write)
+  - name: gallery
+    description: Photo gallery (public read + admin write)
+  - name: enquiries
+    description: Contact enquiries (public submit + admin manage)
+  - name: settings
+    description: Site-wide settings (public read + admin/manager write)
+
+# ─── Security Schemes ────────────────────────────────────────────────────────
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+      description: |
+        httpOnly cookie set by the server on login/OTP-verify/refresh.
+        Not sent manually — the browser includes it automatically on same-origin requests.
+        For Swagger UI testing, log in via `POST /auth/login` in this UI first (cookies are
+        shared within the same browser session).
+
+  # ─── Reusable Schemas ───────────────────────────────────────────────────────
+  schemas:
+
+    # ── Primitives ────────────────────────────────────────────────────────────
+    ObjectId:
+      type: string
+      pattern: '^[0-9a-fA-F]{24}$'
+      example: 64a1f2b3c4d5e6f7a8b9c0d1
+
+    Slug:
+      type: string
+      pattern: '^[a-z0-9-]+$'
+      example: my-first-blog-post
+
+    # ── Pagination meta ───────────────────────────────────────────────────────
+    ApiMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 42
+        totalPages:
+          type: integer
+          example: 5
+
+    # ── Standard response wrappers ────────────────────────────────────────────
+    SuccessResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Operation successful
+        data:
+          description: Payload — shape varies by endpoint (see each operation)
+        meta:
+          $ref: '#/components/schemas/ApiMeta'
+
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          description: Array of field-level errors (validation) or a single error string
+
+    ValidationErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          properties:
+            errors:
+              type: array
+              items:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  field:
+                    type: string
+                  code:
+                    type: string
+
+    # ── Domain schemas ────────────────────────────────────────────────────────
+    User:
+      type: object
+      description: Safe user object — sensitive fields (password, tokens) are stripped server-side
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        firstName:
+          type: string
+          example: Daniel
+        lastName:
+          type: string
+          example: Kasambala
+        email:
+          type: string
+          format: email
+          example: daniel@example.com
+        role:
+          type: string
+          enum: [admin, manager, staff, customer, student]
+          example: customer
+        phone:
+          type: string
+          nullable: true
+          example: '+265999000111'
+        avatar:
+          type: string
+          format: uri
+          nullable: true
+          example: 'https://lh3.googleusercontent.com/...'
+        status:
+          type: string
+          enum: [pending, active, suspended]
+          example: active
+        isActive:
+          type: boolean
+          example: true
+        emailVerified:
+          type: boolean
+          example: true
+        authProvider:
+          type: string
+          enum: [local, google]
+          example: local
+        googleId:
+          type: string
+          nullable: true
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CoverImage:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          example: 'https://res.cloudinary.com/demo/image/upload/v1/cover.jpg'
+        publicId:
+          type: string
+          example: simac/blogs/cover_abc123
+        alt:
+          type: string
+          nullable: true
+
+    Blog:
+      type: object
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        title:
+          type: string
+          example: How We Serve the Community
+        slug:
+          $ref: '#/components/schemas/Slug'
+        excerpt:
+          type: string
+          nullable: true
+          example: A brief overview of our community programs.
+        content:
+          type: string
+          example: '<p>Full HTML content here...</p>'
+        coverImage:
+          $ref: '#/components/schemas/CoverImage'
+          nullable: true
+        author:
+          $ref: '#/components/schemas/ObjectId'
+        tags:
+          type: array
+          items:
+            type: string
+          example: [community, outreach]
+        status:
+          type: string
+          enum: [draft, published, archived]
+          example: published
+        views:
+          type: integer
+          example: 120
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    News:
+      type: object
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        title:
+          type: string
+          example: SIMAC Wins National Award
+        slug:
+          $ref: '#/components/schemas/Slug'
+        excerpt:
+          type: string
+          nullable: true
+        content:
+          type: string
+        coverImage:
+          $ref: '#/components/schemas/CoverImage'
+          nullable: true
+        category:
+          type: string
+          enum: [announcement, event, press, general]
+          example: announcement
+        author:
+          $ref: '#/components/schemas/ObjectId'
+        status:
+          type: string
+          enum: [draft, published, archived]
+          example: published
+        views:
+          type: integer
+          example: 45
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    GalleryImage:
+      type: object
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        title:
+          type: string
+          example: Annual Gala 2026 Opening Ceremony
+        caption:
+          type: string
+          nullable: true
+          example: The CEO gives opening remarks.
+        image:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+            publicId:
+              type: string
+            width:
+              type: integer
+              nullable: true
+            height:
+              type: integer
+              nullable: true
+        album:
+          type: string
+          nullable: true
+          example: Annual Gala 2026
+        category:
+          type: string
+          enum: [event, program, community, facility, general]
+          example: event
+        isPublished:
+          type: boolean
+          example: true
+        uploadedBy:
+          $ref: '#/components/schemas/ObjectId'
+        order:
+          type: integer
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Enquiry:
+      type: object
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        name:
+          type: string
+          example: Jane Banda
+        email:
+          type: string
+          format: email
+          example: jane@example.com
+        phone:
+          type: string
+          nullable: true
+          example: '+265888000111'
+        subject:
+          type: string
+          example: Admission enquiry
+        message:
+          type: string
+          example: I would like to know more about enrollment.
+        status:
+          type: string
+          enum: [new, read, responded, closed]
+          example: new
+        respondedBy:
+          $ref: '#/components/schemas/ObjectId'
+          nullable: true
+        respondedAt:
+          type: string
+          format: date-time
+          nullable: true
+        adminNotes:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    SocialLinks:
+      type: object
+      properties:
+        facebook:
+          type: string
+          format: uri
+          nullable: true
+        twitter:
+          type: string
+          format: uri
+          nullable: true
+        instagram:
+          type: string
+          format: uri
+          nullable: true
+        linkedin:
+          type: string
+          format: uri
+          nullable: true
+        youtube:
+          type: string
+          format: uri
+          nullable: true
+        tiktok:
+          type: string
+          format: uri
+          nullable: true
+
+    Settings:
+      type: object
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        siteName:
+          type: string
+          example: SIMAC
+        tagline:
+          type: string
+          nullable: true
+          example: Empowering Communities Through Music and Arts
+        contactEmail:
+          type: string
+          format: email
+          nullable: true
+        contactPhone:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        aboutShort:
+          type: string
+          nullable: true
+        socialLinks:
+          $ref: '#/components/schemas/SocialLinks'
+        logo:
+          type: object
+          nullable: true
+          properties:
+            url:
+              type: string
+              format: uri
+            publicId:
+              type: string
+        maintenanceMode:
+          type: boolean
+          example: false
+        custom:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            announcementBanner: Enrollment is now open!
+        updatedBy:
+          $ref: '#/components/schemas/ObjectId'
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    EnquiryStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        new:
+          type: integer
+        read:
+          type: integer
+        responded:
+          type: integer
+        closed:
+          type: integer
+
+  # ── Reusable parameters ──────────────────────────────────────────────────────
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      description: MongoDB ObjectId
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+
+    PathSlug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Slug'
+
+    PageQuery:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    LimitQuery:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+
+    SearchQuery:
+      name: search
+      in: query
+      schema:
+        type: string
+
+    SortByQuery:
+      name: sortBy
+      in: query
+      schema:
+        type: string
+        enum: [publishedAt, createdAt, title, views]
+        default: publishedAt
+
+    SortOrderQuery:
+      name: sortOrder
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+
+  # ── Reusable responses ───────────────────────────────────────────────────────
+  responses:
+    Unauthorized:
+      description: Authentication required or session expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Authentication required
+
+    Forbidden:
+      description: Insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: You do not have permission to perform this action
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Resource not found
+
+    ValidationError:
+      description: Request validation failed (Zod)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Too many requests, please try again later
+
+# ─── Paths ────────────────────────────────────────────────────────────────────
+paths:
+
+  # ── Health ──────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      tags: [health]
+      summary: Server health check
+      description: Returns uptime, environment, and database connection status. Always public.
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          uptime:
+                            type: number
+                          environment:
+                            type: string
+                          database:
+                            type: string
+                            enum: [connected, disconnected]
+                          timestamp:
+                            type: string
+                            format: date-time
+
+  # ── Auth ────────────────────────────────────────────────────────────────────
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new account
+      description: |
+        Creates a customer account with `status: pending`. A 6-digit OTP is emailed.
+        The account cannot be used until `POST /auth/verify-otp` succeeds.
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, email, password]
+              properties:
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  example: Daniel
+                lastName:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  example: Kasambala
+                email:
+                  type: string
+                  format: email
+                  example: daniel@example.com
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Min 8 chars, must contain a letter and a number
+                  example: MyPass123
+                phone:
+                  type: string
+                  maxLength: 30
+                  example: '+265999000111'
+      responses:
+        '201':
+          description: Account created — OTP sent to email
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+                          email:
+                            type: string
+                            format: email
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/verify-otp:
+    post:
+      tags: [auth]
+      summary: Verify email OTP
+      description: |
+        Verifies the 6-digit OTP sent on registration.
+        On success: activates the account and issues auth cookies (auto-login).
+      operationId: verifyOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, otp]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: daniel@example.com
+                otp:
+                  type: string
+                  pattern: '^\d{6}$'
+                  example: '123456'
+      responses:
+        '200':
+          description: Email verified — auth cookies set, user logged in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+          headers:
+            Set-Cookie:
+              description: Sets `accessToken` and `refreshToken` httpOnly cookies
+              schema:
+                type: string
+        '400':
+          description: Invalid/expired OTP or already verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/resend-otp:
+    post:
+      tags: [auth]
+      summary: Resend OTP
+      description: |
+        Re-sends a fresh OTP to the given email. Anti-enumeration: always returns 200
+        regardless of whether the email exists. Rate-limited by a per-account cooldown.
+      operationId: resendOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: daniel@example.com
+      responses:
+        '200':
+          description: Generic response (anti-enumeration)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '429':
+          description: Cooldown still active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login with email and password
+      description: |
+        Authenticates a user and sets httpOnly auth cookies.
+        Brute-force protection: 5 failed attempts locks the account for 15 min.
+        Requires email to be verified first.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: daniel@example.com
+                password:
+                  type: string
+                  example: MyPass123
+      responses:
+        '200':
+          description: Logged in — auth cookies set
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+          headers:
+            Set-Cookie:
+              description: Sets `accessToken` and `refreshToken` httpOnly cookies
+              schema:
+                type: string
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Email not verified or account suspended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '423':
+          description: Account locked due to too many failed attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh access token
+      description: |
+        Reads the `refreshToken` cookie, verifies it, and issues a fresh `accessToken` cookie.
+        The refresh token is rotated (old one is revoked, new one is issued).
+        If the refresh token is not found in the DB, ALL sessions for the user are cleared (breach detection).
+      operationId: refreshToken
+      responses:
+        '200':
+          description: Access token refreshed — new cookies set
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        nullable: true
+        '401':
+          description: No refresh token, expired, or revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: Request password reset email
+      description: |
+        Sends a password reset link to the given email. Anti-enumeration: always returns 200.
+        Reset links expire in 30 minutes. Not available for Google-only accounts.
+      operationId: forgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: daniel@example.com
+      responses:
+        '200':
+          description: Generic response (anti-enumeration)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      summary: Reset password with token
+      description: |
+        Validates the reset token from the email link and sets a new password.
+        On success, ALL active refresh tokens are revoked (forces re-login everywhere).
+      operationId: resetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token:
+                  type: string
+                  description: Raw reset token from the email link query param
+                  example: a3f1c2d4e5b6...
+                newPassword:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  example: NewSecurePass99
+      responses:
+        '200':
+          description: Password updated — please log in again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Invalid or expired reset token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/set-password:
+    post:
+      tags: [auth]
+      summary: Set password from invite link
+      description: |
+        Used by invited users (staff/manager/customer) to set their password for the first time.
+        Also used for application approvals. Activates the account on success.
+        Token expires in 7 days.
+      operationId: setPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                  description: Invite token from the email link query param
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  example: MyFirstPassword1
+      responses:
+        '200':
+          description: Password set — account activated, please log in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Logout current session
+      description: |
+        Revokes the refresh token for THIS device only (other devices stay logged in).
+        Always clears auth cookies even if the token isn't in the DB.
+      operationId: logout
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Logged out — cookies cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Get current authenticated user
+      description: |
+        Returns fresh user data from the database (not just the token payload).
+        Use on page load to determine login state and current role.
+      operationId: getMe
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/admin/invite:
+    post:
+      tags: [auth]
+      summary: Invite a user (admin only)
+      description: |
+        Creates a pending user account and sends an invitation email with a
+        set-password link (valid 7 days). Only `admin` role may use this endpoint.
+        Roles assignable: manager, staff, customer, student.
+      operationId: inviteUser
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, email, role]
+              properties:
+                firstName:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  example: Chisomo
+                lastName:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  example: Phiri
+                email:
+                  type: string
+                  format: email
+                  example: chisomo@example.com
+                role:
+                  type: string
+                  enum: [manager, staff, customer, student]
+                  example: staff
+                phone:
+                  type: string
+                  maxLength: 30
+      responses:
+        '201':
+          description: Invite sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/google:
+    get:
+      tags: [auth]
+      summary: Initiate Google OAuth
+      description: |
+        Redirects the user to Google for authentication. Not callable from Swagger UI —
+        open this URL directly in a browser tab.
+      operationId: googleOAuth
+      responses:
+        '302':
+          description: Redirect to Google consent screen
+
+  /auth/google/callback:
+    get:
+      tags: [auth]
+      summary: Google OAuth callback (internal)
+      description: |
+        Passport-handled callback. On success, sets auth cookies and redirects to the
+        frontend `/oauth-callback?status=success`. On failure, redirects to
+        `/sign-in?error=google_auth_failed`. Not meant to be called directly.
+      operationId: googleOAuthCallback
+      responses:
+        '302':
+          description: Redirect to frontend
+
+  # ── Blogs ───────────────────────────────────────────────────────────────────
+  /blogs:
+    get:
+      tags: [blogs]
+      summary: List published blogs (public)
+      description: Returns paginated published blogs. Open to everyone.
+      operationId: listPublicBlogs
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SortByQuery'
+        - $ref: '#/components/parameters/SortOrderQuery'
+        - name: tag
+          in: query
+          schema:
+            type: string
+          description: Filter by tag
+      responses:
+        '200':
+          description: Paginated blog list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Blog'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+    post:
+      tags: [blogs]
+      summary: Create a blog post
+      description: Creates a new blog post. Requires admin/manager/staff role.
+      operationId: createBlog
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, content]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  example: Our New Community Program
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 50000
+                  example: '<p>Content of the blog post.</p>'
+                excerpt:
+                  type: string
+                  maxLength: 500
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 40
+                  maxItems: 20
+                  example: [community, programs]
+                status:
+                  type: string
+                  enum: [draft, published, archived]
+                  default: draft
+      responses:
+        '201':
+          description: Blog created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /blogs/{slug}:
+    get:
+      tags: [blogs]
+      summary: Get a published blog by slug (public)
+      operationId: getPublicBlogBySlug
+      parameters:
+        - $ref: '#/components/parameters/PathSlug'
+      responses:
+        '200':
+          description: Blog post
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /blogs/{id}:
+    patch:
+      tags: [blogs]
+      summary: Update a blog post
+      description: Partially updates a blog. Requires admin/manager/staff.
+      operationId: updateBlog
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                content:
+                  type: string
+                  maxLength: 50000
+                excerpt:
+                  type: string
+                  maxLength: 500
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 20
+                status:
+                  type: string
+                  enum: [draft, published, archived]
+      responses:
+        '200':
+          description: Blog updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [blogs]
+      summary: Delete a blog post
+      description: Permanently deletes a blog. Requires admin/manager/staff.
+      operationId: deleteBlog
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Blog deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /blogs/admin:
+    get:
+      tags: [blogs]
+      summary: List all blogs (admin)
+      description: Returns all blogs regardless of status. Requires admin/manager/staff.
+      operationId: listAdminBlogs
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SortByQuery'
+        - $ref: '#/components/parameters/SortOrderQuery'
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, published, archived]
+      responses:
+        '200':
+          description: Paginated blog list (all statuses)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Blog'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /blogs/admin/{id}:
+    get:
+      tags: [blogs]
+      summary: Get any blog by ID (admin)
+      description: Retrieves a blog by ID regardless of status. Requires admin/manager/staff.
+      operationId: getAdminBlogById
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Blog post
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /blogs/{id}/publish:
+    post:
+      tags: [blogs]
+      summary: Publish a blog post
+      description: Sets blog status to `published` and stamps `publishedAt`. Requires admin/manager/staff.
+      operationId: publishBlog
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Blog published
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /blogs/{id}/unpublish:
+    post:
+      tags: [blogs]
+      summary: Unpublish a blog post
+      description: Sets blog status back to `draft`. Requires admin/manager/staff.
+      operationId: unpublishBlog
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Blog unpublished
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /blogs/{id}/cover:
+    post:
+      tags: [blogs]
+      summary: Upload blog cover image
+      description: |
+        Uploads a cover image to Cloudinary and updates `blog.coverImage`.
+        Use `multipart/form-data` with the field named `image`.
+        Requires admin/manager/staff.
+      operationId: uploadBlogCover
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Image file (JPEG, PNG, WebP)
+      responses:
+        '200':
+          description: Cover image uploaded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          blog:
+                            $ref: '#/components/schemas/Blog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── News ────────────────────────────────────────────────────────────────────
+  /news:
+    get:
+      tags: [news]
+      summary: List published news (public)
+      operationId: listPublicNews
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SortByQuery'
+        - $ref: '#/components/parameters/SortOrderQuery'
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [announcement, event, press, general]
+      responses:
+        '200':
+          description: Paginated news list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/News'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+
+    post:
+      tags: [news]
+      summary: Create a news article
+      description: Creates a new news article. Requires admin/manager/staff.
+      operationId: createNews
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, content]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  example: SIMAC Launches New Art Program
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 50000
+                excerpt:
+                  type: string
+                  maxLength: 500
+                category:
+                  type: string
+                  enum: [announcement, event, press, general]
+                  default: general
+                status:
+                  type: string
+                  enum: [draft, published, archived]
+                  default: draft
+      responses:
+        '201':
+          description: News article created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /news/{slug}:
+    get:
+      tags: [news]
+      summary: Get a published news article by slug (public)
+      operationId: getPublicNewsBySlug
+      parameters:
+        - $ref: '#/components/parameters/PathSlug'
+      responses:
+        '200':
+          description: News article
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /news/{id}:
+    patch:
+      tags: [news]
+      summary: Update a news article
+      operationId: updateNews
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                content:
+                  type: string
+                  maxLength: 50000
+                excerpt:
+                  type: string
+                  maxLength: 500
+                category:
+                  type: string
+                  enum: [announcement, event, press, general]
+                status:
+                  type: string
+                  enum: [draft, published, archived]
+      responses:
+        '200':
+          description: News article updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [news]
+      summary: Delete a news article
+      operationId: deleteNews
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: News article deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /news/admin:
+    get:
+      tags: [news]
+      summary: List all news articles (admin)
+      operationId: listAdminNews
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SortByQuery'
+        - $ref: '#/components/parameters/SortOrderQuery'
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [announcement, event, press, general]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, published, archived]
+      responses:
+        '200':
+          description: Paginated news list (all statuses)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/News'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /news/admin/{id}:
+    get:
+      tags: [news]
+      summary: Get any news article by ID (admin)
+      operationId: getAdminNewsById
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: News article
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /news/{id}/publish:
+    post:
+      tags: [news]
+      summary: Publish a news article
+      operationId: publishNews
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: News article published
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /news/{id}/unpublish:
+    post:
+      tags: [news]
+      summary: Unpublish a news article
+      operationId: unpublishNews
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: News article unpublished
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /news/{id}/cover:
+    post:
+      tags: [news]
+      summary: Upload news cover image
+      description: |
+        Uploads a cover image to Cloudinary. Use `multipart/form-data` with field `image`.
+        Requires admin/manager/staff.
+      operationId: uploadNewsCover
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Cover image uploaded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          news:
+                            $ref: '#/components/schemas/News'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Gallery ─────────────────────────────────────────────────────────────────
+  /gallery:
+    get:
+      tags: [gallery]
+      summary: List published gallery images (public)
+      operationId: listPublicGallery
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: album
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [event, program, community, facility, general]
+      responses:
+        '200':
+          description: Gallery images
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/GalleryImage'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+
+    post:
+      tags: [gallery]
+      summary: Upload a gallery image
+      description: |
+        Uploads an image file to Cloudinary and creates a gallery record.
+        Use `multipart/form-data` with the file in field `image`.
+        Requires admin/manager/staff.
+      operationId: uploadGalleryImage
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Image file (JPEG, PNG, WebP)
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 150
+                  example: Opening Night Performance
+                caption:
+                  type: string
+                  maxLength: 500
+                album:
+                  type: string
+                  maxLength: 150
+                  example: Annual Gala 2026
+                category:
+                  type: string
+                  enum: [event, program, community, facility, general]
+                order:
+                  type: integer
+                  description: Manual sort order within an album
+      responses:
+        '201':
+          description: Image uploaded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          image:
+                            $ref: '#/components/schemas/GalleryImage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /gallery/albums:
+    get:
+      tags: [gallery]
+      summary: List distinct album names (public)
+      description: Returns a list of all unique album names in the gallery.
+      operationId: listAlbums
+      responses:
+        '200':
+          description: Album names
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: string
+                        example: [Annual Gala 2026, Graduation Ceremony, Community Day]
+
+  /gallery/admin:
+    get:
+      tags: [gallery]
+      summary: List all gallery images (admin)
+      description: Returns all images including unpublished ones. Requires admin/manager/staff.
+      operationId: listAdminGallery
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: album
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [event, program, community, facility, general]
+      responses:
+        '200':
+          description: Gallery images (all, including unpublished)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/GalleryImage'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /gallery/{id}:
+    patch:
+      tags: [gallery]
+      summary: Update gallery image metadata
+      description: Updates title, caption, album, category, published state, or order. Requires admin/manager/staff.
+      operationId: updateGalleryImage
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title:
+                  type: string
+                  maxLength: 150
+                caption:
+                  type: string
+                  maxLength: 500
+                album:
+                  type: string
+                  maxLength: 150
+                category:
+                  type: string
+                  enum: [event, program, community, facility, general]
+                isPublished:
+                  type: boolean
+                order:
+                  type: integer
+      responses:
+        '200':
+          description: Gallery image updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          image:
+                            $ref: '#/components/schemas/GalleryImage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [gallery]
+      summary: Delete a gallery image
+      description: Deletes the image record and the Cloudinary asset. Requires admin/manager/staff.
+      operationId: deleteGalleryImage
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Gallery image deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Enquiries ───────────────────────────────────────────────────────────────
+  /enquiries:
+    post:
+      tags: [enquiries]
+      summary: Submit a contact enquiry (public)
+      description: |
+        Public endpoint — no auth required. Rate-limited to prevent abuse.
+        The enquiry is created with `status: new`.
+      operationId: createEnquiry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, subject, message]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  example: Jane Banda
+                email:
+                  type: string
+                  format: email
+                  example: jane@example.com
+                phone:
+                  type: string
+                  maxLength: 30
+                  example: '+265888000111'
+                subject:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  example: Enquiry about music classes
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+                  example: I would like to know the enrollment requirements.
+      responses:
+        '201':
+          description: Enquiry submitted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          enquiry:
+                            $ref: '#/components/schemas/Enquiry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+    get:
+      tags: [enquiries]
+      summary: List all enquiries (admin)
+      operationId: listEnquiries
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - $ref: '#/components/parameters/SearchQuery'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [new, read, responded, closed]
+      responses:
+        '200':
+          description: Paginated enquiry list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Enquiry'
+                      meta:
+                        $ref: '#/components/schemas/ApiMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /enquiries/stats:
+    get:
+      tags: [enquiries]
+      summary: Get enquiry counts by status (admin)
+      operationId: enquiryStats
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Enquiry statistics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EnquiryStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /enquiries/{id}:
+    get:
+      tags: [enquiries]
+      summary: Get an enquiry by ID (admin)
+      operationId: getEnquiryById
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Enquiry
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          enquiry:
+                            $ref: '#/components/schemas/Enquiry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [enquiries]
+      summary: Update enquiry status or admin notes (admin)
+      operationId: updateEnquiry
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                status:
+                  type: string
+                  enum: [new, read, responded, closed]
+                adminNotes:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Enquiry updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          enquiry:
+                            $ref: '#/components/schemas/Enquiry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [enquiries]
+      summary: Delete an enquiry (admin)
+      operationId: deleteEnquiry
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: Enquiry deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Settings ─────────────────────────────────────────────────────────────────
+  /settings:
+    get:
+      tags: [settings]
+      summary: Get site settings (public)
+      description: Returns the global site configuration. Always public — used by the frontend to populate site name, social links, etc.
+      operationId: getSettings
+      responses:
+        '200':
+          description: Site settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          settings:
+                            $ref: '#/components/schemas/Settings'
+
+    patch:
+      tags: [settings]
+      summary: Update site settings (admin/manager)
+      description: |
+        Partially updates the known typed settings fields.
+        Requires admin or manager role (not staff — settings are sensitive).
+      operationId: updateSettings
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                siteName:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                tagline:
+                  type: string
+                  maxLength: 200
+                contactEmail:
+                  type: string
+                  format: email
+                contactPhone:
+                  type: string
+                  maxLength: 40
+                address:
+                  type: string
+                  maxLength: 300
+                aboutShort:
+                  type: string
+                  maxLength: 1000
+                socialLinks:
+                  $ref: '#/components/schemas/SocialLinks'
+                maintenanceMode:
+                  type: boolean
+      responses:
+        '200':
+          description: Settings updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          settings:
+                            $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /settings/custom:
+    put:
+      tags: [settings]
+      summary: Set a custom key-value setting (admin/manager)
+      description: |
+        Sets or overwrites a key in `settings.custom` — the flexible escape hatch for
+        arbitrary configuration (e.g. announcement banners, feature flags).
+        Key rules: letters, numbers, `_`, `.`, `-` only. Max 60 chars.
+      operationId: setCustomSetting
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  pattern: '^[a-zA-Z0-9_.-]+$'
+                  example: announcementBanner
+                value:
+                  type: string
+                  maxLength: 2000
+                  example: Enrollment is open for the 2026 intake!
+      responses:
+        '200':
+          description: Custom setting saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          settings:
+                            $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /settings/custom/{key}:
+    delete:
+      tags: [settings]
+      summary: Delete a custom setting (admin/manager)
+      description: Removes a key from `settings.custom`.
+      operationId: deleteCustomSetting
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 60
+          example: announcementBanner
+      responses:
+        '200':
+          description: Custom setting deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'

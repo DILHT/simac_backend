@@ -91,6 +91,33 @@ export const verifyRefreshToken = (
   }
 };
 
+// ─── Pending 2FA token (short-lived, proves password step passed) ──
+
+export type Pending2FATokenPayload = {
+  sub: string;
+  type: "2fa_pending";
+};
+
+export const signPending2FAToken = (userId: string): string =>
+  jwt.sign(
+    { sub: userId, type: "2fa_pending" } satisfies Pending2FATokenPayload,
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: "10m" },
+  );
+
+export const verifyPending2FAToken = (
+  token: string,
+): Pending2FATokenPayload | null => {
+  try {
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload &
+      Pending2FATokenPayload;
+    if (decoded.type !== "2fa_pending") return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+};
+
 
 // ─────────────────────────────────────────────────────────────────
 // Hashing for refresh tokens stored in DB

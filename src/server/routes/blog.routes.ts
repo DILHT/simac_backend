@@ -20,6 +20,7 @@ import {
   unpublishBlog,
   uploadBlogCover,
 } from "@/server/controllers/blog/blog.controller";
+import { imageUpload } from "../middleware/upload";
 
 const blogRouter = Router();
 const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
@@ -32,7 +33,7 @@ blogRouter.patch("/:id", ...adminGuard, validateRequest(updateBlogSchema), updat
 blogRouter.delete("/:id", ...adminGuard, validateRequest(blogIdSchema), deleteBlog);
 blogRouter.post("/:id/publish", ...adminGuard, validateRequest(blogIdSchema), publishBlog);
 blogRouter.post("/:id/unpublish", ...adminGuard, validateRequest(blogIdSchema), unpublishBlog);
-blogRouter.post("/:id/cover", ...adminGuard, validateRequest(blogIdSchema), uploadBlogCover);
+blogRouter.post("/:id/cover",...adminGuard,imageUpload.single("image"),validateRequest(blogIdSchema),uploadBlogCover,);
 
 // ─── Public ──────────────────────────────────────────────────────
 blogRouter.get("/", validateRequest(listBlogsQuerySchema), listPublicBlogs);

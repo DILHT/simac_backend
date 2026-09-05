@@ -76,6 +76,22 @@ export const clearAuthCookies = (res: Response): void => {
   });
 };
 
+// ─── Pending 2FA cookie ──────────────────────────────────────────
+const PENDING_2FA_COOKIE = "pending2fa";
+const PENDING_2FA_MAX_AGE_MS = 10 * 60 * 1000; // 10 min — matches OTP expiry
+
+export const setPending2FACookie = (res: Response, token: string): void => {
+  res.cookie(PENDING_2FA_COOKIE, token, {
+    ...baseOptions(),
+    maxAge: PENDING_2FA_MAX_AGE_MS,
+    path: "/api/v1/auth",
+  });
+};
+
+export const clearPending2FACookie = (res: Response): void => {
+  res.clearCookie(PENDING_2FA_COOKIE, { ...baseOptions(), path: "/api/v1/auth" });
+};
+
 /**
  * Read token names — exported so middleware can pull from req.cookies cleanly.
  */
@@ -83,3 +99,5 @@ export const COOKIE_NAMES = {
   ACCESS: ACCESS_COOKIE,
   REFRESH: REFRESH_COOKIE,
 } as const;
+
+export const PENDING_2FA_COOKIE_NAME = PENDING_2FA_COOKIE;

@@ -25,7 +25,8 @@ const adminGuard = requireStaff;
 // Admin (specific paths before none needed; no :slug here so order is simpler)
 galleryRouter.get(
   "/admin",
-  ...adminGuard, requirePermission(P.GALLERY_READ),
+  ...adminGuard,
+  requirePermission(P.GALLERY_READ),
   validateRequest(listGalleryQuerySchema),
   listAdminGallery,
 );
@@ -33,7 +34,8 @@ galleryRouter.get(
 // Upload: multer runs BEFORE validation (it parses multipart into req.body + req.file)
 galleryRouter.post(
   "/",
-  ...adminGuard, requirePermission(P.GALLERY_CREATE),
+  ...adminGuard,
+  requirePermission(P.GALLERY_CREATE),
   imageUpload.single("image"), // field name in form-data must be "image"
   validateRequest(createGalleryImageSchema),
   uploadGalleryImage,
@@ -42,14 +44,16 @@ galleryRouter.post(
 galleryRouter.patch(
   "/:id",
   ...adminGuard,
-  validateRequest(updateGalleryImageSchema), requirePermission(P.GALLERY_UPDATE),
+  requirePermission(P.GALLERY_UPDATE),
+  validateRequest(updateGalleryImageSchema),
   updateGalleryImage,
 );
 
 galleryRouter.delete(
   "/:id",
   ...adminGuard,
-  validateRequest(galleryIdSchema), requirePermission(P.GALLERY_DELETE),
+  requirePermission(P.GALLERY_DELETE),
+  validateRequest(galleryIdSchema),
   deleteGalleryImage,
 );
 

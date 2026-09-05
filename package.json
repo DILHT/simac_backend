@@ -21,7 +21,6 @@
     "start": "node dist/server.js",
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
-    "seed": "tsx src/database/seed/seed.ts",
     "seed:store": "tsx src/database/seed/seed.store.ts",
     "seed:store:clear": "tsx src/database/seed/seed.store.ts --clear"
   },

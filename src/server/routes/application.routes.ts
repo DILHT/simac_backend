@@ -45,50 +45,58 @@ applicationsRouter.post(
 
 applicationsRouter.get(
   "/",
-  ...requireStaff, requirePermission(P.APPLICATION_READ),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getApplications),
 );
 applicationsRouter.get(
   "/music",
-  ...requireStaff, requirePermission(P.APPLICATION_READ),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getMusicApplications),
 );
 applicationsRouter.get(
   "/arts-culture",
-  ...requireStaff, requirePermission(P.APPLICATION_READ),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_READ),
   validateRequest(applicationListQuerySchema),
   asyncHandler(getArtsCultureApplications),
 );
 
 applicationsRouter.get(
   "/:id",
-  ...requireStaff, requirePermission(P.APPLICATION_READ),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_READ),
   validateRequest(idSchema),
   asyncHandler(getApplicationById),
 );
 applicationsRouter.patch(
   "/:id/status",
-  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_REVIEW),
   validateRequest(updateApplicationStatusSchema),
   asyncHandler(updateApplicationStatus),
 );
 applicationsRouter.post(
   "/:id/approve",
-  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_REVIEW),
   validateRequest(approveApplicationSchema),
   asyncHandler(approveApplication),
 );
 applicationsRouter.post(
   "/:id/reject",
-  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_REVIEW),
   validateRequest(reviewApplicationSchema),
   asyncHandler(rejectApplication),
 );
 applicationsRouter.post(
   "/:id/on-hold",
-  ...requireStaff, requirePermission(P.APPLICATION_REVIEW),
+  ...requireStaff,
+  requirePermission(P.APPLICATION_REVIEW),
   validateRequest(reviewApplicationSchema),
   asyncHandler(holdApplication),
 );

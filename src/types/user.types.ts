@@ -17,23 +17,6 @@ export interface IActivityLog {
   updatedAt: Date;
 }
 
-export interface IPermission {
-  _id: string;
-  key: string;
-  label: string;
-  resource: string;
-  description?: string | null;
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface IRole {
-  _id: string;
-  name: string;
-  description?: string | null;
-  permissions: string[];
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
+// IPermission / IRole removed with the DB-backed collections.
+// Roles and their permissions are now defined in @/types/roles and
+// @/types/permissions.

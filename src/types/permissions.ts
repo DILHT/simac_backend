@@ -164,6 +164,98 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   [ROLES.STUDENT]: [],
 };
 
+/**
+ * Display grouping for the admin permission matrix. Keys only — the UI derives
+ * a label from the key so there is no second list to drift out of sync.
+ */
+export const PERMISSION_GROUPS: {
+  group: string;
+  permissions: readonly Permission[];
+}[] = [
+  {
+    group: "Users & audit",
+    permissions: [
+      P.USER_CREATE,
+      P.USER_READ,
+      P.USER_UPDATE,
+      P.USER_DELETE,
+      P.USER_ROLE_UPDATE,
+      P.ACTIVITY_LOG_READ,
+      P.ACTIVITY_LOG_CREATE,
+    ],
+  },
+  {
+    group: "Store",
+    permissions: [
+      P.PRODUCT_CREATE,
+      P.PRODUCT_READ,
+      P.PRODUCT_UPDATE,
+      P.PRODUCT_DELETE,
+      P.CATEGORY_CREATE,
+      P.CATEGORY_READ,
+      P.CATEGORY_UPDATE,
+      P.CATEGORY_DELETE,
+      P.INVENTORY_READ,
+      P.INVENTORY_UPDATE,
+      P.PROMOTION_CREATE,
+      P.PROMOTION_READ,
+      P.PROMOTION_UPDATE,
+      P.PROMOTION_DELETE,
+      P.ORDER_READ,
+      P.ORDER_UPDATE,
+      P.REVIEW_MODERATE,
+      P.STORE_CONFIG_UPDATE,
+    ],
+  },
+  {
+    group: "Community",
+    permissions: [
+      P.DONATION_READ,
+      P.DONATION_MANAGE,
+      P.IN_KIND_READ,
+      P.IN_KIND_MANAGE,
+      P.VOLUNTEER_READ,
+      P.VOLUNTEER_MANAGE,
+      P.AFFILIATE_CREATE,
+      P.AFFILIATE_UPDATE,
+    ],
+  },
+  {
+    group: "Applications",
+    permissions: [P.APPLICATION_READ, P.APPLICATION_REVIEW],
+  },
+  {
+    group: "Content",
+    permissions: [
+      P.BLOG_CREATE,
+      P.BLOG_READ,
+      P.BLOG_UPDATE,
+      P.BLOG_DELETE,
+      P.BLOG_PUBLISH,
+      P.NEWS_CREATE,
+      P.NEWS_READ,
+      P.NEWS_UPDATE,
+      P.NEWS_DELETE,
+      P.NEWS_PUBLISH,
+      P.GALLERY_CREATE,
+      P.GALLERY_READ,
+      P.GALLERY_UPDATE,
+      P.GALLERY_DELETE,
+    ],
+  },
+  {
+    group: "Enquiries, settings & analytics",
+    permissions: [
+      P.ENQUIRY_READ,
+      P.ENQUIRY_UPDATE,
+      P.ENQUIRY_DELETE,
+      P.SETTINGS_READ,
+      P.SETTINGS_UPDATE,
+      P.ANALYTICS_READ,
+    ],
+  },
+];
+
 /** Permissions held by a role. Unknown roles hold nothing — fail closed. */
 export const permissionsFor = (role: string): readonly Permission[] =>
   ROLE_PERMISSIONS[role as Role] ?? [];

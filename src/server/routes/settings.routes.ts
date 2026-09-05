@@ -26,19 +26,22 @@ settingsRouter.get("/", getSettings);
 settingsRouter.get("/admin", ...adminGuard, requirePermission(P.SETTINGS_READ), getAdminSettings);
 settingsRouter.patch(
   "/",
-  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
+  ...adminGuard,
+  requirePermission(P.SETTINGS_UPDATE),
   validateRequest(updateSettingsSchema),
   updateSettings,
 );
 settingsRouter.put(
   "/custom",
-  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
+  ...adminGuard,
+  requirePermission(P.SETTINGS_UPDATE),
   validateRequest(setCustomSettingSchema),
   setCustomSetting,
 );
 settingsRouter.delete(
   "/custom/:key",
-  ...adminGuard, requirePermission(P.SETTINGS_UPDATE),
+  ...adminGuard,
+  requirePermission(P.SETTINGS_UPDATE),
   validateRequest(deleteCustomSettingSchema),
   deleteCustomSetting,
 );

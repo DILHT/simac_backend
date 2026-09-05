@@ -7,7 +7,6 @@ import storeRouter from "./store.routes";
 import communityRouter from "./community.routes";
 import applicationsRouter from "./application.routes";
 import analyticsRouter from "./analytics.routes";
-import analyticsRouter from "./analytics.routes";
 import authRouter from "./auth.routes";
 import blogRouter from "./blog.routes";
 import newsRouter from "./news.routes";

@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType, type Types } from "mongoose";
+import { DONATION_CURRENCIES } from "@/types/enums";
 
 const DonationSchema = new Schema(
   {
@@ -17,8 +18,9 @@ const DonationSchema = new Schema(
 
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
+      required: false,
       trim: true,
+      default: null,
     },
 
     currency: {
@@ -26,13 +28,28 @@ const DonationSchema = new Schema(
       required: [true, "Currency is required"],
       uppercase: true,
       trim: true,
+      enum: {
+        values: DONATION_CURRENCIES,
+        message: "Unsupported donation currency",
+      },
       default: "MWK",
+      index: true,
     },
 
+    // No ceiling and no floor beyond "greater than zero" — the donor decides the
+    // amount. The 0.01 minimum only rules out zero/negative rows; it is below the
+    // smallest meaningful gift in every supported currency.
     amount: {
       type: Number,
       required: [true, "Donation amount is required"],
-      min: [1, "Donation amount must be greater than 0"],
+      min: [0.01, "Donation amount must be greater than 0"],
+    },
+
+    // Donor asked not to be named publicly. Excluded from donor-facing
+    // aggregates such as the top-donors leaderboard.
+    isAnonymous: {
+      type: Boolean,
+      default: false,
     },
 
     paymentMethod: {
@@ -41,7 +58,7 @@ const DonationSchema = new Schema(
         values: ["mobile_money", "bank_transfer", "cash", "card"],
         message: "Invalid payment method",
       },
-      required: [true, "Payment method is required"],
+      default: null,
     },
 
     provider: {
@@ -57,7 +74,7 @@ const DonationSchema = new Schema(
         ],
         message: "Invalid payment provider",
       },
-      required: [true, "Payment provider is required"],
+      default: null,
     },
     paymentGateway: {
       type: String,
@@ -81,6 +98,35 @@ const DonationSchema = new Schema(
     },
 
     paychanguReference: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    // Card payment details (masked — from PayChangu verify response)
+    cardNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    cardExpiry: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    // Bank transfer details (from PayChangu webhook)
+    payerBank: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    payerAccountNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    payerAccountName: {
       type: String,
       trim: true,
       default: null,

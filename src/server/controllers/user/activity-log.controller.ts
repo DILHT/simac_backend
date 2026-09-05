@@ -78,15 +78,23 @@ export const getActivityLogs = asyncHandler(async (req, res) => {
   if (success !== undefined) filter.success = success === "true";
   if (startDate || endDate) {
     const dateFilter: Record<string, Date> = {};
-    if (startDate) dateFilter.$gte = new Date(startDate);
-    if (endDate) dateFilter.$lte = new Date(endDate);
+    if (startDate) {
+      const d = new Date(startDate);
+      if (isNaN(d.getTime())) throw new ApiError(400, "Invalid startDate");
+      dateFilter.$gte = d;
+    }
+    if (endDate) {
+      const d = new Date(endDate);
+      if (isNaN(d.getTime())) throw new ApiError(400, "Invalid endDate");
+      dateFilter.$lte = d;
+    }
     filter.createdAt = dateFilter;
   }
 
   const [logs, total] = await Promise.all([
     ActivityLogModel.find(filter)
       .populate("actor", "firstName lastName email role")
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit),
     ActivityLogModel.countDocuments(filter),

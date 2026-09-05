@@ -20,7 +20,16 @@ const CategorySchema = new Schema(
       trim: true,
       default: null,
     },
-
+    parent: {
+      type: Schema.Types.ObjectId,
+      ref: "Category",
+      default: null,
+      index: true,
+    },
+    isSystem: {
+      type: Boolean,
+      default: false,
+    },
     isActive: {
       type: Boolean,
       default: true,
@@ -28,7 +37,7 @@ const CategorySchema = new Schema(
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Category creator is required"],
+      default: null,
     },
   },
   { timestamps: true, versionKey: false },

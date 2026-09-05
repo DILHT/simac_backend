@@ -17,6 +17,23 @@ export const errorHandler = (
     });
   }
 
+  if (
+    typeof (err as unknown as Record<string, unknown>).code === "number" &&
+    (err as unknown as Record<string, unknown>).code === 11000
+  ) {
+    return sendResponse(res, {
+      statusCode: 409,
+      message: "A record with that value already exists",
+    });
+  }
+
+  if (err.name === "CastError") {
+    return sendResponse(res, {
+      statusCode: 400,
+      message: "Invalid id format",
+    });
+  }
+
   console.error("Unexpected error:", err);
   return sendResponse(res, {
     statusCode: 500,

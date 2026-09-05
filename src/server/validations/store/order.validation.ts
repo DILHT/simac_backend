@@ -22,7 +22,7 @@ export const createOrderSchema = z.object({
       )
       .min(1, "Order must contain at least one item"),
     promotionCode: z.string().trim().optional().nullable(),
-    notes: z.string().trim().optional().nullable(),
+    notes: z.string().trim().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
   }),
 });
 
@@ -33,8 +33,8 @@ export const updateOrderSchema = z.object({
       .enum(["pending", "processing", "completed", "cancelled"])
       .optional(),
     paymentReference: z.string().optional().nullable(),
-    notes: z.string().optional().nullable(),
-    cancelledReason: z.string().trim().optional().nullable(),
+    notes: z.string().trim().max(1000, "Notes cannot exceed 1000 characters").optional().nullable(),
+    cancelledReason: z.string().trim().max(500, "Cancelled reason cannot exceed 500 characters").optional().nullable(),
   }),
   params: z.object({
     id: z.string().trim().min(1, "Order id is required"),

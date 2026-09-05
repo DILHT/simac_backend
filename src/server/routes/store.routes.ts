@@ -1,4 +1,8 @@
 import { Router } from "express";
+import {
+  getStoreConfig,
+  updateStoreConfig,
+} from "../controllers/store/storeConfig.controller";
 import { asyncHandler } from "../utils/asyncHandler";
 import { validateRequest } from "../middleware/validate-request";
 import {
@@ -14,6 +18,7 @@ import {
   createProductSchema,
   createPromotionSchema,
   createReviewSchema,
+  promotionCodeParamSchema,
   reviewParamsSchema,
   setPromotionStatusSchema,
   updateCategorySchema,
@@ -22,6 +27,7 @@ import {
   updateProductSchema,
   updatePromotionSchema,
   updateReviewSchema,
+  validatePromotionSchema,
 } from "../validations/store";
 import { idSchema } from "../validations/common/id.validation";
 import {
@@ -31,6 +37,7 @@ import {
   getProducts,
   updateProduct,
 } from "../controllers/store/product.controller";
+import { uploadArray } from "../middleware/upload";
 import {
   createReview,
   deleteReview,
@@ -41,10 +48,13 @@ import {
 import {
   createPromotion,
   deletePromotion,
+  getPromotionByCode,
   getPromotionById,
+  getPromotionProducts,
   getPromotions,
   setPromotionStatus,
   updatePromotion,
+  validatePromotion,
 } from "../controllers/store/promotion.controller";
 import {
   getInventory,
@@ -56,6 +66,7 @@ import {
   getOrderById,
   getOrders,
   updateOrder,
+  verifyOrderPayment,
 } from "../controllers/store/order.controller";
 
 const storeRouter = Router();
@@ -92,11 +103,13 @@ storeRouter.get(
 );
 storeRouter.post(
   "/products",
+  uploadArray("imageFiles", 5),
   validateRequest(createProductSchema),
   asyncHandler(createProduct),
 );
 storeRouter.put(
   "/products/:id",
+  uploadArray("imageFiles", 5),
   validateRequest(updateProductSchema),
   asyncHandler(updateProduct),
 );
@@ -136,6 +149,21 @@ storeRouter.patch(
 // Promotions
 storeRouter.get("/promotions", asyncHandler(getPromotions));
 storeRouter.get(
+  "/promotions/code/:code",
+  validateRequest(promotionCodeParamSchema),
+  asyncHandler(getPromotionByCode),
+);
+storeRouter.post(
+  "/promotions/validate",
+  validateRequest(validatePromotionSchema),
+  asyncHandler(validatePromotion),
+);
+storeRouter.get(
+  "/promotions/:id/products",
+  validateRequest(idSchema),
+  asyncHandler(getPromotionProducts),
+);
+storeRouter.get(
   "/promotions/:id",
   validateRequest(idSchema),
   asyncHandler(getPromotionById),
@@ -145,7 +173,7 @@ storeRouter.post(
   validateRequest(createPromotionSchema),
   asyncHandler(createPromotion),
 );
-storeRouter.put(
+storeRouter.patch(
   "/promotions/:id",
   validateRequest(updatePromotionSchema),
   asyncHandler(updatePromotion),
@@ -176,6 +204,7 @@ storeRouter.put(
 
 // orders
 storeRouter.get("/orders", asyncHandler(getOrders));
+storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
 storeRouter.get(
   "/orders/:id",
   validateRequest(idSchema),
@@ -191,5 +220,9 @@ storeRouter.put(
   validateRequest(updateOrderSchema),
   asyncHandler(updateOrder),
 );
+
+// Store config (singleton)
+storeRouter.get("/config", asyncHandler(getStoreConfig));
+storeRouter.put("/config", asyncHandler(updateStoreConfig));
 
 export default storeRouter;

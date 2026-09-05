@@ -25,6 +25,7 @@ import {
 } from "../controllers/user/user.controller";
 import { validateRequest } from "../middleware/validate-request";
 import { asyncHandler } from "../utils/asyncHandler";
+import { uploadSingle } from "../middleware/upload";
 import { idSchema } from "../validations/common/id.validation";
 import {
   createPermission,
@@ -74,11 +75,13 @@ userRouter.get(
 );
 userRouter.post(
   "/users",
+  uploadSingle("avatar"),
   validateRequest(createUserSchema),
   asyncHandler(createUser),
 );
 userRouter.patch(
   "/users/:id",
+  uploadSingle("avatar"),
   validateRequest(updateUserSchema),
   asyncHandler(updateUser),
 );

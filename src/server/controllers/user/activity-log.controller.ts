@@ -1,6 +1,6 @@
 import type { Request } from "express";
 
-import { ActivityLogModel } from "@/server/models/user";
+import { ActivityLogModel, UserModel } from "@/server/models/user";
 import type {
   ActivityLogQueryDTO,
   CreateActivityLogDTO,
@@ -9,14 +9,28 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
-import {
-  getActorId,
-  getActorName,
-  getActorRole,
-} from "@/server/utils/request.utils";
+import { getActorId, getActorRole } from "@/server/utils/request.utils";
 
 type LogActivityInput = CreateActivityLogDTO & {
   req?: Pick<Request, "ip" | "headers" | "user">;
+};
+
+/**
+ * The access token carries only { sub, role }, so the name comes from the DB.
+ * One lookup per logged action is fine — logActivity only runs on mutations.
+ * Never throws: failing to prettify a name must not lose the audit row.
+ */
+const resolveActorName = async (actorId: string | null): Promise<string | null> => {
+  if (!actorId) return null;
+  try {
+    const user = await UserModel.findById(actorId)
+      .select("firstName lastName")
+      .lean();
+    if (!user) return null;
+    return `${user.firstName} ${user.lastName}`.trim() || null;
+  } catch {
+    return null;
+  }
 };
 
 export const createActivityLog = asyncHandler(async (req, res) => {
@@ -46,9 +60,12 @@ export const logActivity = async (input: LogActivityInput) => {
       statusCode = null,
       errorMessage = null,
     } = input;
+    const resolvedActor = actor ?? (req ? getActorId(req) : null);
+
     await ActivityLogModel.create({
-      actor: actor ?? (req ? getActorId(req) : null),
-      actorName: actorName ?? (req ? getActorName(req) : null),
+      actor: resolvedActor,
+      // Caller-supplied name wins, skipping the lookup.
+      actorName: actorName ?? (await resolveActorName(resolvedActor)),
       actorRole: actorRole ?? (req ? getActorRole(req) : null),
       action,
       resource,

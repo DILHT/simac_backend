@@ -15,11 +15,29 @@ import { passport } from "@/config/passport";
 
 const app: Application = express();
 
+// Everything IP-keyed depends on this: rate limiters, lastLoginIp, audit log.
+// Deliberately not `true` — trusting every hop lets callers spoof X-Forwarded-For.
+if (env.TRUST_PROXY_HOPS > 0) {
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
+} else if (isProd) {
+  console.warn(
+    "⚠️  TRUST_PROXY_HOPS is 0 in production. If the app sits behind a proxy, " +
+      "rate limiting is shared across all clients and audit IPs are wrong. " +
+      "Set it to the number of proxies in front of the app (usually 1).",
+  );
+}
+
 //security & parsing
 app.use(helmet());
+// With credentials:true, allowing localhost in prod would let any developer's
+// page make credentialed calls against live data.
+const allowedOrigins = isProd
+  ? [env.FRONTEND_URL]
+  : [env.FRONTEND_URL, "http://localhost:3000", "http://localhost:5173"];
+
 app.use(
   cors({
-    origin: [env.FRONTEND_URL, "http://localhost:3000"],
+    origin: allowedOrigins,
     credentials: true,
   }),
 );
@@ -38,21 +56,30 @@ app.use(compression());
 
 if (!isProd) app.use(morgan("dev"));
 
-// Swagger UI — only served outside production
+// Swagger UI — only outside production. Wrapped because this runs at import
+// time: a missing openapi.yaml would otherwise take the whole server down.
 if (!isProd) {
-  const spec = yaml.load(
-    readFileSync(resolve(process.cwd(), "openapi.yaml"), "utf8"),
-  ) as Record<string, unknown>;
+  try {
+    const spec = yaml.load(
+      readFileSync(resolve(process.cwd(), "openapi.yaml"), "utf8"),
+    ) as Record<string, unknown>;
 
-  // Helmet sets a strict CSP that blocks Swagger UI's inline scripts; relax it for this path only
-  app.use("/api/v1/docs", (_req, res, next) => {
-    res.setHeader(
-      "Content-Security-Policy",
-      "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'",
+    // Helmet sets a strict CSP that blocks Swagger UI's inline scripts; relax it for this path only
+    app.use("/api/v1/docs", (_req, res, next) => {
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'",
+      );
+      next();
+    });
+    app.use("/api/v1/docs", swaggerUi.serve, swaggerUi.setup(spec));
+  } catch (err) {
+    console.warn(
+      `⚠️  API docs disabled — could not load openapi.yaml: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
     );
-    next();
-  });
-  app.use("/api/v1/docs", swaggerUi.serve, swaggerUi.setup(spec));
+  }
 }
 
 app.use("/api/v1", router);

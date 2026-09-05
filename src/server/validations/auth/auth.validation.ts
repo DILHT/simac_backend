@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INVITABLE_ROLES } from "@/types/roles";
 
 const emailField = z
   .string()
@@ -75,7 +76,7 @@ export const inviteUserSchema = z.object({
     firstName: z.string().trim().min(1).max(60),
     lastName: z.string().trim().min(1).max(60),
     email: emailField,
-    role: z.enum(["manager", "staff", "customer", "student"], {
+    role: z.enum(INVITABLE_ROLES, {
       message: "Role must be manager, staff, customer, or student",
     }),
     phone: z.string().trim().max(30).optional(),

@@ -19,7 +19,7 @@ import type {
  * create it with defaults." Guarantees a doc always comes back, even on a
  * fresh database. This is the canonical singleton pattern.
  */
-const getOrCreateSettings = async (): Promise <HydratedDocument<Settings>> => {
+const getOrCreateSettings = async (): Promise<HydratedDocument<Settings>> => {
   const settings = await SettingsModel.findOneAndUpdate(
     {},
     { $setOnInsert: { siteName: "SIMAC" } },
@@ -29,20 +29,51 @@ const getOrCreateSettings = async (): Promise <HydratedDocument<Settings>> => {
   return settings as HydratedDocument<Settings>;
 };
 
+/**
+ * Allowlist, not a blocklist: `custom` is an open key/value map an admin can put
+ * anything into, so it must never become world-readable by default.
+ */
+const toPublicSettings = (settings: HydratedDocument<Settings>) => ({
+  siteName: settings.siteName,
+  tagline: settings.tagline,
+  contactEmail: settings.contactEmail,
+  contactPhone: settings.contactPhone,
+  address: settings.address,
+  aboutShort: settings.aboutShort,
+  socialLinks: settings.socialLinks,
+  logo: settings.logo,
+  maintenanceMode: settings.maintenanceMode,
+});
+
 // ═════ PUBLIC ═══════════════════════════════════════════════════
 /**
  * GET /api/v1/settings
  * Public — frontend needs site name, contact, social links, etc.
  * (maintenanceMode is included so the frontend can show a banner.)
  */
-export const getSettings = asyncHandler(async (_req: Request, res: Response) => {
-  const settings = await getOrCreateSettings();
-  return sendResponse(res, {
-    statusCode: 200,
-    message: "Settings fetched successfully",
-    data: settings,
-  });
-});
+export const getSettings = asyncHandler(
+  async (_req: Request, res: Response) => {
+    const settings = await getOrCreateSettings();
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Settings fetched successfully",
+      data: toPublicSettings(settings),
+    });
+  },
+);
+
+// ═════ ADMIN ════════════════════════════════════════════════════
+/** GET /api/v1/settings/admin — full document, including the custom map. */
+export const getAdminSettings = asyncHandler(
+  async (_req: Request, res: Response) => {
+    const settings = await getOrCreateSettings();
+    return sendResponse(res, {
+      statusCode: 200,
+      message: "Settings fetched successfully",
+      data: settings,
+    });
+  },
+);
 
 // ═════ ADMIN ════════════════════════════════════════════════════
 /**

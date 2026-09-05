@@ -6,7 +6,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeOptionalString } from "@/server/utils/string.utils";
 import { generateInKindReference } from "@/server/utils/community.utils";
 import type { InKindDonationStatus } from "@/types/enums";
@@ -171,7 +171,7 @@ export const updateInKindDonationStatus = asyncHandler(
       offer.receivedAt = new Date();
     }
 
-    offer.reviewedBy = new Types.ObjectId(getActorId(req));
+    offer.reviewedBy = new Types.ObjectId(getRequiredActorId(req));
     offer.reviewedAt = new Date();
 
     await offer.save();

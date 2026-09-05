@@ -213,7 +213,7 @@ export const updateNews = asyncHandler(async (req: Request, res: Response) => {
 export const deleteNews = asyncHandler(async (req: Request, res: Response) => {
   const news = await findNewsOrFail(req.params.id);
   if (news.coverImage?.publicId) {
-    console.log(`[TODO] Delete Cloudinary asset: ${news.coverImage.publicId}`);
+    await deleteFromCloudinary(news.coverImage.publicId);
   }
   await news.deleteOne();
   return sendResponse(res, {

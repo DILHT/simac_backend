@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireAuth, requireRole } from "@/server/middleware/auth.middleware";
+import { requireStaff, requirePermission } from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import { imageUpload } from "@/server/middleware/upload";
 import {
   createGalleryImageSchema,
@@ -18,12 +19,14 @@ import {
 } from "@/server/controllers/gallery/gallery.controller";
 
 const galleryRouter = Router();
-const adminGuard = [requireAuth, requireRole("admin", "manager", "staff")];
+// Shared guard — see @/types/roles for who these cover.
+const adminGuard = requireStaff;
 
 // Admin (specific paths before none needed; no :slug here so order is simpler)
 galleryRouter.get(
   "/admin",
   ...adminGuard,
+  requirePermission(P.GALLERY_READ),
   validateRequest(listGalleryQuerySchema),
   listAdminGallery,
 );
@@ -32,6 +35,7 @@ galleryRouter.get(
 galleryRouter.post(
   "/",
   ...adminGuard,
+  requirePermission(P.GALLERY_CREATE),
   imageUpload.single("image"), // field name in form-data must be "image"
   validateRequest(createGalleryImageSchema),
   uploadGalleryImage,
@@ -40,6 +44,7 @@ galleryRouter.post(
 galleryRouter.patch(
   "/:id",
   ...adminGuard,
+  requirePermission(P.GALLERY_UPDATE),
   validateRequest(updateGalleryImageSchema),
   updateGalleryImage,
 );
@@ -47,6 +52,7 @@ galleryRouter.patch(
 galleryRouter.delete(
   "/:id",
   ...adminGuard,
+  requirePermission(P.GALLERY_DELETE),
   validateRequest(galleryIdSchema),
   deleteGalleryImage,
 );

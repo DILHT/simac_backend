@@ -1,3 +1,4 @@
+import { ROLES } from "@/types/roles";
 import { UserModel } from "@/server/models/user";
 import { ApiError } from "@/server/utils/ApiError";
 
@@ -19,7 +20,7 @@ export async function createStudentAccount(data: StudentAccountData) {
     lastName: data.lastName,
     email: data.email,
     phone: data.phone,
-    role: "student",
+    role: ROLES.STUDENT,
     status: "pending",
     emailVerified: false,
     authProvider: "local",

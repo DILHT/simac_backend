@@ -31,7 +31,6 @@ router.get("/health", (_req, res) => {
   });
 });
 
-//TODO: mount routes here
 router.use("/auth", authRouter);
 router.use("/user-management", userRouter);
 router.use("/store", storeRouter);

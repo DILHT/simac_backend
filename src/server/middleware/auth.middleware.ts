@@ -3,6 +3,8 @@ import { Types } from "mongoose";
 import { ApiError } from "@/server/utils/ApiError";
 import { verifyAccessToken } from "@/server/utils/jwt";
 import { COOKIE_NAMES } from "@/server/utils/cookies";
+import { ROLES, STAFF_ROLES, MANAGEMENT_ROLES } from "@/types/roles";
+import { permissionsFor, type Permission } from "@/types/permissions";
 
 /**
  * requireAuth — reads access token from cookie, verifies, attaches req.user.
@@ -64,14 +66,45 @@ export const requireRole =
   };
 
 /**
+ * requirePermission — authorize by capability rather than by role name.
+ *
+ * The role on the token expands to its permission set in memory via
+ * ROLE_PERMISSIONS, so this costs no DB lookup and needs nothing extra in the
+ * token. Requires ALL listed permissions.
+ *
+ * Runs after requireAuth, and is layered behind a role guard so a mistake here
+ * fails closed rather than opening a route up.
+ */
+export const requirePermission =
+  (...required: Permission[]) =>
+  (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      return next(new ApiError(401, "Authentication required"));
+    }
+    const held = permissionsFor(req.user.role);
+    if (!required.every((p) => held.includes(p))) {
+      return next(
+        new ApiError(403, "You do not have permission to perform this action"),
+      );
+    }
+    next();
+  };
+
+/**
  * Convenience wrapper for the most common case: admin-only.
  */
-export const requireAdmin = [requireAuth, requireRole("admin")];
+export const requireAdmin = [requireAuth, requireRole(ROLES.ADMIN)];
 
 /**
  * Staff and above (admin, manager, staff).
  */
-export const requireStaff = [
+export const requireStaff = [requireAuth, requireRole(...STAFF_ROLES)];
+
+/**
+ * Admin and manager — for settings, user administration and moderation.
+ * Deliberately excludes plain staff.
+ */
+export const requireManagement = [
   requireAuth,
-  requireRole("admin", "manager", "staff"),
+  requireRole(...MANAGEMENT_ROLES),
 ];

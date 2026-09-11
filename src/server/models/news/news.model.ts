@@ -31,6 +31,11 @@ const NewsSchema = new Schema(
       publicId: { type: String },
       alt: { type: String },
     },
+    video: {
+      // Canonical YouTube watch URL, normalised + host-checked on save.
+      type: String,
+      default: null,
+    },
     category: {
       type: String,
       enum: {

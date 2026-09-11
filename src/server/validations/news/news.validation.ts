@@ -22,11 +22,20 @@ const excerptField = z
   .max(500, "Excerpt cannot exceed 500 characters")
   .optional();
 
+// Link only — no upload. Empty string is allowed so an admin can clear it;
+// the controller normalises "" (and any non-YouTube URL) to null.
+const videoField = z
+  .url("Must be a valid URL")
+  .trim()
+  .optional()
+  .or(z.literal(""));
+
 export const createNewsSchema = z.object({
   body: z.object({
     title: titleField,
     content: contentField,
     excerpt: excerptField,
+    video: videoField,
     category: z.enum(NEWS_CATEGORIES).optional(),
     status: z.enum(NEWS_STATUSES).optional(),
   }),
@@ -38,6 +47,7 @@ export const updateNewsSchema = z.object({
       title: titleField.optional(),
       content: contentField.optional(),
       excerpt: excerptField,
+      video: videoField,
       category: z.enum(NEWS_CATEGORIES).optional(),
       status: z.enum(NEWS_STATUSES).optional(),
     })

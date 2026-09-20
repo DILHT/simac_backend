@@ -34,6 +34,7 @@ export { cloudinary };
 export const CLOUDINARY_FOLDERS = {
   BLOG_COVERS: "simac/blogs",
   NEWS_COVERS: "simac/news",
+  EVENT_COVERS: "simac/events",
   GALLERY: "simac/gallery",
   AVATARS: "simac/avatars",
 } as const;

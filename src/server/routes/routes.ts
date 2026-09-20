@@ -10,6 +10,7 @@ import analyticsRouter from "./analytics.routes";
 import authRouter from "./auth.routes";
 import blogRouter from "./blog.routes";
 import newsRouter from "./news.routes";
+import eventRouter from "./event.routes";
 import galleryRouter from "./gallery.routes";
 import enquiryRouter from "./enquiry.routes";
 import settingsRouter from "./settings.routes";
@@ -41,6 +42,7 @@ router.use("/analytics", analyticsRouter);
 
 router.use("/blogs", blogRouter);
 router.use("/news", newsRouter);
+router.use("/events", eventRouter);
 router.use("/gallery", galleryRouter);
 router.use("/enquiries", enquiryRouter);
 router.use("/settings", settingsRouter);

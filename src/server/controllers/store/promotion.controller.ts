@@ -1,6 +1,6 @@
 import type { QueryFilter } from "mongoose";
 import type { Request, Response } from "express";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -25,7 +25,7 @@ export const createPromotion = asyncHandler(
     const body = req.body as CreatePromotionDTO;
     const promotion = await PromotionModel.create({
       ...body,
-      createdBy: getActorId(req),
+      createdBy: getRequiredActorId(req),
     });
 
     await logActivity({

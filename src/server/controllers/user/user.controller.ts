@@ -3,7 +3,9 @@ import { UserModel } from "@/server/models/user";
 import type {
   CreateUserDTO,
   UpdateUserDTO,
+  UpdateUserRoleDTO,
 } from "@/server/validations/user/user.validation";
+import { getAuthUser } from "@/server/utils/request.utils";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
@@ -22,7 +24,7 @@ export const getUsers = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: "Users fetched successfully",
-    data: users,
+    data: users.map((u) => u.toSafeObject()),
     meta: getPaginationMeta(total, page, limit),
   });
 });
@@ -35,7 +37,7 @@ export const getUserById = asyncHandler(async (req, res) => {
   sendResponse(res, {
     statusCode: 200,
     message: "User fetched successfully",
-    data: user,
+    data: user.toSafeObject(),
   });
 });
 
@@ -94,7 +96,7 @@ export const createUser = asyncHandler(
     sendResponse(res, {
       statusCode: 201,
       message: "User created successfully",
-      data: user,
+      data: user.toSafeObject(),
     });
   },
 );
@@ -103,7 +105,13 @@ export const updateUser = asyncHandler(
   async (req: Request, res: Response) => {
     const body = req.body as UpdateUserDTO;
 
-    let updateBody: UpdateUserDTO = body;
+    // Named fields, not a spread: this feeds `$set` directly and must not rely on
+    // upstream stripping. role/status/isActive are settable only via updateUserRole.
+    const updateBody: UpdateUserDTO = {};
+    if (body.firstName !== undefined) updateBody.firstName = body.firstName;
+    if (body.lastName !== undefined) updateBody.lastName = body.lastName;
+    if (body.phone !== undefined) updateBody.phone = body.phone;
+    if (body.avatar !== undefined) updateBody.avatar = body.avatar;
 
     if (req.file) {
       const result = await uploadToCloudinary(req.file.buffer, {
@@ -116,7 +124,7 @@ export const updateUser = asyncHandler(
           { width: 400, height: 400, crop: "fill", gravity: "face" },
         ],
       });
-      updateBody = { ...body, avatar: result.secure_url };
+      updateBody.avatar = result.secure_url;
     }
 
     const user = await UserModel.findByIdAndUpdate(
@@ -138,10 +146,48 @@ export const updateUser = asyncHandler(
     sendResponse(res, {
       statusCode: 200,
       message: "User updated successfully",
-      data: user,
+      data: user.toSafeObject(),
     });
   },
 );
+
+/** PATCH /users/:id/role — split from updateUser so privileges can't ride along on a profile edit. */
+export const updateUserRole = asyncHandler(async (req: Request, res: Response) => {
+  const actor = getAuthUser(req);
+  const body = req.body as UpdateUserRoleDTO;
+
+  // Guards against the last admin locking themselves out.
+  if (actor.id === req.params.id) {
+    throw new ApiError(400, "You cannot change your own role or status");
+  }
+
+  const user = await UserModel.findByIdAndUpdate(
+    req.params.id,
+    { $set: body },
+    { new: true, runValidators: true },
+  );
+
+  if (!user) throw new ApiError(404, "User not found");
+
+  // The access token embeds the role, and /auth/refresh would keep minting new ones.
+  if (body.role !== undefined || body.status !== undefined || body.isActive === false) {
+    await UserModel.updateOne({ _id: user._id }, { $set: { refreshTokens: [] } });
+  }
+
+  await logActivity({
+    action: "UPDATE_ROLE",
+    resource: "USER",
+    resourceId: user._id.toString(),
+    description: `Privileges changed for ${user.email}: ${JSON.stringify(body)}`,
+    req,
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "User privileges updated successfully",
+    data: user.toSafeObject(),
+  });
+});
 
 export const deleteUser = asyncHandler(async (req, res) => {
   const user = await UserModel.findByIdAndDelete(req.params.id);

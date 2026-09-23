@@ -3,6 +3,19 @@ import { z } from "zod";
 
 dotenv.config();
 
+/**
+ * Optional var that treats a blank .env line as unset.
+ *
+ * `.optional()` alone is not enough: `FOO=` yields "", which is present, so
+ * `.min(1)`/`.email()` reject it and the process exits — the opposite of
+ * optional, and exactly what copying .env.example produces.
+ */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    schema.optional(),
+  );
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "production", "test"])
@@ -19,23 +32,33 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
 
   FRONTEND_URL: z.url(),
-  COOKIE_DOMAIN: z.string().default("localhost"),
 
-  RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().default("SIMAC <onboarding@resend.dev>"),
+  // COOKIE_DOMAIN removed: it was never read, and the frontend/backend are
+  // separate origins using sameSite=none, which needs no Domain attribute.
+  // Host-only cookies are correct here. Any leftover .env line is ignored.
+
+  /**
+   * Reverse proxies in front of the app (Render/Railway/nginx = 1). Needed to
+   * read the real client IP; each extra hop is one more that can spoof one.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+
   EMAIL_FROM_NAME: z.string().default("SIMAC"),
-  GMAIL_USER: z.string().email(),
-  GMAIL_APP_PASSWORD: z.string().min(1),
 
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
-  GOOGLE_CALLBACK_URL: z.string().optional(),
+  // Optional: email.ts logs to the console when unset, so the app still boots.
+  GMAIL_USER: optional(z.string().email()),
+  GMAIL_APP_PASSWORD: optional(z.string().min(1)),
 
-  CLOUDINARY_CLOUD_NAME: z.string().min(1, "CLOUDINARY_CLOUD_NAME is required"),
-  CLOUDINARY_API_KEY: z.string().min(1, "CLOUDINARY_API_KEY is required"),
-  CLOUDINARY_API_SECRET: z.string().min(1, "CLOUDINARY_API_SECRET is required"),
+  GOOGLE_CLIENT_ID: optional(z.string()),
+  GOOGLE_CLIENT_SECRET: optional(z.string()),
+  GOOGLE_CALLBACK_URL: optional(z.string()),
 
-  PAYCHANGU_SECRET_KEY: z.string().optional(),
+  // Optional: uploads return 503 when unset (cloudinary.ts degrades gracefully).
+  CLOUDINARY_CLOUD_NAME: optional(z.string().min(1)),
+  CLOUDINARY_API_KEY: optional(z.string().min(1)),
+  CLOUDINARY_API_SECRET: optional(z.string().min(1)),
+
+  PAYCHANGU_SECRET_KEY: optional(z.string()),
   PAYCHANGU_WEBHOOK_SECRET: z
     .string()
     .min(1, "PAYCHANGU_WEBHOOK_SECRET is required"),

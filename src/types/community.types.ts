@@ -1,8 +1,13 @@
 import type {
   AffiliateStatus,
+  DonationCurrency,
   DonationPaymentMethod,
   DonationProvider,
   DonationStatus,
+  InKindCategory,
+  InKindCondition,
+  InKindDonationStatus,
+  InKindHandover,
   VolunteerStatus,
 } from "./enums";
 
@@ -11,8 +16,9 @@ export interface IDonation {
   fullName: string;
   email: string;
   phone?: string | null;
-  currency: string;
+  currency: DonationCurrency;
   amount: number;
+  isAnonymous: boolean;
   paymentMethod: DonationPaymentMethod | null;
   provider: DonationProvider | null;
   cardNumber?: string | null;
@@ -25,6 +31,28 @@ export interface IDonation {
   status: DonationStatus;
   notes?: string | null;
   processedBy?: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** An offer of goods rather than money. No amount, no currency, no payment. */
+export interface IInKindDonation {
+  _id: string;
+  reference: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  categories: InKindCategory[];
+  description: string;
+  quantity: number;
+  condition: InKindCondition;
+  handover: InKindHandover;
+  status: InKindDonationStatus;
+  scheduledFor?: Date | null;
+  receivedAt?: Date | null;
+  notes?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

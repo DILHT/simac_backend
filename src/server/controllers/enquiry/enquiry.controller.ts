@@ -4,6 +4,7 @@ import { EnquiryModel } from "@/server/models/enquiry";
 import { UserModel } from "@/server/models/user";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
+import { MANAGEMENT_ROLES } from "@/types/roles";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { param } from "@/server/utils/params";
@@ -67,7 +68,7 @@ const notifyAdminsOfEnquiry = async (
 ): Promise<void> => {
   try {
     const admins = await UserModel.find({
-      role: { $in: ["admin", "manager"] },
+      role: { $in: MANAGEMENT_ROLES },
       status: "active",
     })
       .select("email")

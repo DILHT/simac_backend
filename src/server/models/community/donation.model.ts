@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType, type Types } from "mongoose";
+import { DONATION_CURRENCIES } from "@/types/enums";
 
 const DonationSchema = new Schema(
   {
@@ -27,13 +28,28 @@ const DonationSchema = new Schema(
       required: [true, "Currency is required"],
       uppercase: true,
       trim: true,
+      enum: {
+        values: DONATION_CURRENCIES,
+        message: "Unsupported donation currency",
+      },
       default: "MWK",
+      index: true,
     },
 
+    // No ceiling and no floor beyond "greater than zero" — the donor decides the
+    // amount. The 0.01 minimum only rules out zero/negative rows; it is below the
+    // smallest meaningful gift in every supported currency.
     amount: {
       type: Number,
       required: [true, "Donation amount is required"],
-      min: [1, "Donation amount must be greater than 0"],
+      min: [0.01, "Donation amount must be greater than 0"],
+    },
+
+    // Donor asked not to be named publicly. Excluded from donor-facing
+    // aggregates such as the top-donors leaderboard.
+    isAnonymous: {
+      type: Boolean,
+      default: false,
     },
 
     paymentMethod: {

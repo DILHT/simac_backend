@@ -1,29 +1,27 @@
 import type { Request } from "express";
-import { Types } from "mongoose";
+import { ApiError } from "@/server/utils/ApiError";
 
 type WithUser = Pick<Request, "user">;
 
 export type AuthUser = NonNullable<Request["user"]>;
 
-const PLACEHOLDER_ACTOR_ID = "6a0482450d40ec4c10812170";
-
+/**
+ * SECURITY: must fail closed. Never add a fallback user here — a placeholder
+ * with role "admin" made every downstream role check pass for anonymous callers.
+ */
 export function getAuthUser(req: WithUser): AuthUser {
-  return (
-    req.user ?? {
-      id: PLACEHOLDER_ACTOR_ID,
-      _id: new Types.ObjectId(PLACEHOLDER_ACTOR_ID),
-      // name: "Placeholder User",
-      role: "admin",
-    }
-  );
+  if (!req.user) {
+    throw new ApiError(401, "Authentication required");
+  }
+  return req.user;
 }
 
-export function getActorId(req: WithUser): string {
-  return req.user?.id ?? PLACEHOLDER_ACTOR_ID;
+export function getActorId(req: WithUser): string | null {
+  return req.user?.id ?? null;
 }
 
-export function getActorName(_req: WithUser): string | null {
-  return  null; //req.user?.name ??
+export function getRequiredActorId(req: WithUser): string {
+  return getAuthUser(req).id;
 }
 
 export function getActorRole(req: WithUser): string | null {

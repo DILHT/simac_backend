@@ -10,7 +10,7 @@ import type {
   UpdateCategoryDTO,
 } from "@/server/validations/store";
 import slugify from "slugify";
-import { getActorId } from "@/server/utils/request.utils";
+import { getRequiredActorId } from "@/server/utils/request.utils";
 
 const PROTECTED_PARENT_NAMES = ["instruments", "accessories"];
 
@@ -48,7 +48,7 @@ export const createCategory = asyncHandler(
       category = await CategoryModel.create({
         ...body,
         slug,
-        createdBy: getActorId(req),
+        createdBy: getRequiredActorId(req),
       });
     } catch (err: unknown) {
       if (

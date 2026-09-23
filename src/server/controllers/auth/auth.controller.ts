@@ -40,6 +40,7 @@ import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_
 import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
+import { ROLES } from "@/types/roles";
 
 // ─── Tunables ─────────────────────────────────────────────────────
 const MAX_FAILED_LOGINS = 5;
@@ -79,12 +80,13 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     email: body.email,
     password: passwordHash,
     phone: body.phone ?? null,
-    role: "customer", // SERVER-ASSIGNED — never trust client
+    role: ROLES.CUSTOMER, // SERVER-ASSIGNED — never trust client
     status: "pending", // becomes "active" after OTP (Slice 4)
     isActive: false,
     emailVerified: false,
     authProvider: "local",
     otpHash,
+    otpExpiresAt: otpExpiryDate(),
     otpAttempts: 0,
     otpLastSentAt: new Date(),
   });
@@ -551,10 +553,6 @@ export const refresh = asyncHandler(async (req: Request, res: Response) => {
   });
 });
 
-// function verifyOtpHash(otp: VerifyOtpDTO, otpHash: string) {
-//   throw new Error("Function not implemented.");
-// }
-
 // ─── Forgot Password ─────────────────────────────────────────────
 export const forgotPassword = asyncHandler(
   async (req: Request, res: Response) => {
@@ -912,6 +910,12 @@ export const googleCallback = asyncHandler(
       $or: [{ googleId }, { email }],
     }).select("+refreshTokens");
 
+    // SECURITY: before linking — linking can activate an account, so checking
+    // after would let a suspended user reactivate themselves via Google.
+    if (user && user.status === "suspended") {
+      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
+    }
+
     if (!user) {
       // Case c: brand new user
       user = await UserModel.create({
@@ -920,7 +924,7 @@ export const googleCallback = asyncHandler(
         email,
         password: null,
         avatar,
-        role: "customer",
+        role: ROLES.CUSTOMER,
         status: "active",
         isActive: true,
         emailVerified: true, // Google already verified the email
@@ -928,7 +932,10 @@ export const googleCallback = asyncHandler(
         googleId,
       });
     } else if (!user.googleId) {
-      // Case b: link Google to existing password account
+      // Case b: link Google to existing password account. "pending" means signup
+      // was never completed and Google has now proved the address, so activate.
+      // A deactivated account is left alone — that was an admin decision.
+      const finishingSignup = user.status === "pending";
       await UserModel.updateOne(
         { _id: user._id },
         {
@@ -936,6 +943,7 @@ export const googleCallback = asyncHandler(
             googleId,
             emailVerified: true, // Google verifies the email
             avatar: user.avatar ?? avatar,
+            ...(finishingSignup && { status: "active", isActive: true }),
           },
         },
       );
@@ -944,8 +952,10 @@ export const googleCallback = asyncHandler(
     }
     // Case a: user.googleId exists — proceed to issue tokens
 
-    if (user.status === "suspended") {
-      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=suspended`);
+    // Fail closed, matching the password path — checking only "suspended" let a
+    // deactivated user get a full session via Google.
+    if (!user.isActive || user.status !== "active") {
+      return res.redirect(`${env.FRONTEND_URL}/sign-in?error=account_inactive`);
     }
 
     // Issue tokens (same as login)

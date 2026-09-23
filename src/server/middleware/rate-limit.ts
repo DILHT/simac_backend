@@ -21,3 +21,27 @@ export const publicSubmitLimiter = rateLimit({
     });
   },
 });
+
+/**
+ * Event registration limiter — a SEPARATE rateLimit() instance on purpose.
+ *
+ * Each rateLimit() call owns its own store, so reusing publicSubmitLimiter
+ * here would make enquiries and registrations share one 5-per-IP budget:
+ * someone who used the contact form could no longer sign up for an event.
+ *
+ * 10 per 15 minutes per IP, because one household or office behind a single
+ * NAT address legitimately registers several people in a row.
+ */
+export const eventRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    sendResponse(res, {
+      statusCode: 429,
+      message: "Too many registration attempts. Please try again later.",
+      data: null,
+    });
+  },
+});

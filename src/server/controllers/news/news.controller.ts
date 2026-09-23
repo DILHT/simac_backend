@@ -8,6 +8,7 @@ import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import { param } from "@/server/utils/params";
+import { normalizeYouTube } from "@/server/utils/youtube";
 import {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
@@ -163,6 +164,7 @@ export const createNews = asyncHandler(async (req: Request, res: Response) => {
     slug,
     excerpt,
     content,
+    video: normalizeYouTube(body.video),
     category: body.category ?? "general",
     status,
     publishedAt,
@@ -190,6 +192,7 @@ export const updateNews = asyncHandler(async (req: Request, res: Response) => {
     if (body.excerpt === undefined) news.excerpt = buildExcerpt(content);
   }
   if (body.excerpt !== undefined) news.excerpt = body.excerpt;
+  if (body.video !== undefined) news.video = normalizeYouTube(body.video);
   if (body.category !== undefined) news.category = body.category;
 
   if (body.status !== undefined && body.status !== news.status) {

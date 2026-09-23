@@ -24,6 +24,7 @@ export interface INews {
   excerpt: string;
   content: string;
   coverImage?: INewsImage;
+  video?: string | null;
   category: NewsCategory;
   author: Types.ObjectId;
   status: NewsStatus;

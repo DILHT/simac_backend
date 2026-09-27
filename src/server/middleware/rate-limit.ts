@@ -25,6 +25,13 @@ export const publicSubmitLimiter = rateLimit({
   ...reject("Too many submissions. Please try again later."),
 });
 
+/** Public event registrations use a separate IP budget from other forms. */
+export const eventRegistrationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: limitFor(5, 1000),
+  ...reject("Too many event registrations. Please try again later."),
+});
+
 /**
  * The controller's per-account lockout stops grinding ONE account; it does
  * nothing against credential stuffing, where every attempt uses a different

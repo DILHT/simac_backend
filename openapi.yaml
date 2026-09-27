@@ -12,6 +12,13 @@ info:
 
     Send requests with `credentials: include` (browser) or `withCredentials: true` (axios).
 
+    **Authorization**: protected endpoints are gated by role *and* by a named permission.
+    Roles are `admin`, `manager`, `staff`, `customer`, `student`; the permission each role
+    holds is fixed in source, not editable at runtime. `GET /user-management/permissions-matrix`
+    returns the live matrix. Broadly: staff read and create, managers additionally delete,
+    publish, moderate and approve, admins additionally manage users.
+    A request that passes the role gate but lacks the permission gets `403`.
+
 servers:
   - url: /api/v1
     description: Current server
@@ -31,6 +38,20 @@ tags:
     description: Contact enquiries (public submit + admin manage)
   - name: settings
     description: Site-wide settings (public read + admin/manager write)
+  - name: events
+    description: Events (public read + staff write) and their registrations
+  - name: registrations
+    description: Public event sign-ups + staff management
+  - name: store
+    description: Catalogue, promotions, inventory and orders
+  - name: community
+    description: Donations, in-kind offers, affiliates and volunteers
+  - name: applications
+    description: Music and arts-culture programme applications
+  - name: analytics
+    description: Aggregate dashboard figures (staff only)
+  - name: user-management
+    description: Users, roles/permissions matrix and the audit trail
 
 # ─── Security Schemes ────────────────────────────────────────────────────────
 components:
@@ -455,6 +476,91 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+
+    # ── Events ────────────────────────────────────────────────────────────────
+    Event:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string, maxLength: 200, example: Annual Arts Summit }
+        slug: { $ref: '#/components/schemas/Slug' }
+        description: { type: string, description: Sanitised HTML }
+        coverImage: { $ref: '#/components/schemas/CoverImage' }
+        video:
+          type: [string, 'null']
+          description: Canonical YouTube watch URL. Any non-YouTube link is stored as null.
+          example: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+        category:
+          type: string
+          maxLength: 60
+          description: Free text. EVENT_CATEGORY_SUGGESTIONS drives the UI picker only.
+          example: Summit
+        startDate: { type: string, format: date-time }
+        endDate: { type: [string, 'null'], format: date-time }
+        location: { type: string, maxLength: 200, example: Blantyre }
+        pricingType: { type: string, enum: [free, paid] }
+        price:
+          type: integer
+          minimum: 0
+          description: >-
+            Integer MINOR units (tambala/cents) — 2500 means MWK 25.00. Never a decimal.
+            Forced to 0 when pricingType is `free`.
+          example: 2500
+        currency: { type: string, enum: [MWK, USD] }
+        capacity:
+          type: [integer, 'null']
+          minimum: 1
+          description: null means unlimited.
+        status: { type: string, enum: [draft, published, archived, cancelled] }
+        featured: { type: boolean }
+        author: { $ref: '#/components/schemas/ObjectId' }
+        views: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    EventInput:
+      type: object
+      required: [title, description, category, startDate, location]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 50000 }
+        category: { type: string, minLength: 1, maxLength: 60 }
+        startDate:
+          type: string
+          format: date-time
+          description: ISO 8601 with offset ("2026-10-01T09:00:00Z"). A bare date is rejected.
+        endDate: { type: [string, 'null'], format: date-time, description: Must not precede startDate. }
+        location: { type: string, minLength: 1, maxLength: 200 }
+        pricingType: { type: string, enum: [free, paid], default: free }
+        price: { type: integer, minimum: 0, description: Minor units. Required (> 0) when pricingType is paid. }
+        currency: { type: string, enum: [MWK, USD], default: MWK }
+        capacity: { type: [integer, 'null'], minimum: 1 }
+        video: { type: string, format: uri, description: 'YouTube link, or "" to clear.' }
+        status: { type: string, enum: [draft, published, archived, cancelled], default: draft }
+        featured: { type: boolean, default: false }
+
+    Registration:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        event: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string, maxLength: 120 }
+        email: { type: string, format: email }
+        phone:
+          type: [string, 'null']
+          description: PII — returned only by `GET /registrations/{id}`, never in list responses.
+        amount:
+          type: integer
+          description: Price snapshot in minor units, frozen at sign-up so repricing the event never changes what an existing registrant owes.
+        currency: { type: string, example: MWK }
+        status: { type: string, enum: [pending, confirmed, cancelled] }
+        paymentStatus:
+          type: string
+          enum: [unpaid, paid, n_a]
+          description: '`n_a` for a free event. Payment capture is not implemented yet.'
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     EnquiryStats:
       type: object
@@ -2504,3 +2610,2713 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  # ── Events ──────────────────────────────────────────────────────────────────
+  /events:
+    get:
+      tags: [events]
+      summary: List published events
+      description: Public. Defaults to soonest-starting first.
+      operationId: listPublicEvents
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: featured
+          in: query
+          description: String, not boolean — "false" would be truthy if coerced.
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: timeframe
+          in: query
+          schema: { type: string, enum: [upcoming, past, all], default: all }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [startDate, createdAt, title, views] }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        '200':
+          description: Events fetched (description omitted from list rows)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Event' }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [events]
+      summary: Create an event
+      description: Requires `EVENT_CREATE`.
+      operationId: createEvent
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventInput' }
+      responses:
+        '201':
+          description: Event created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /events/featured:
+    get:
+      tags: [events]
+      summary: Soonest upcoming featured event
+      description: Public. Always `200` — `data` is `null` when nothing is featured, since an empty homepage slot is a normal state rather than an error.
+      operationId: getFeaturedEvent
+      responses:
+        '200':
+          description: Featured event, or null
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/Event'
+                          - type: 'null'
+
+  /events/admin:
+    get:
+      tags: [events]
+      summary: List all events (any status)
+      description: Requires `EVENT_READ`. Defaults to newest-created first.
+      operationId: listAdminEvents
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/SearchQuery'
+        - name: status
+          in: query
+          schema: { type: string, enum: [draft, published, archived, cancelled] }
+        - name: category
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Events fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Event' }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /events/admin/{id}:
+    get:
+      tags: [events]
+      summary: Get any event by id
+      description: Requires `EVENT_READ`.
+      operationId: getAdminEventById
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Event fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events/{slug}:
+    get:
+      tags: [events]
+      summary: Get a published event by slug
+      description: Public. Does not increment views.
+      operationId: getPublicEventBySlug
+      parameters: [{ $ref: '#/components/parameters/PathSlug' }]
+      responses:
+        '200':
+          description: Event fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events/{id}:
+    patch:
+      tags: [events]
+      summary: Update an event
+      description: Requires `EVENT_UPDATE`. At least one field must be sent.
+      operationId: updateEvent
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventInput' }
+      responses:
+        '200':
+          description: Event updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [events]
+      summary: Delete an event
+      description: >-
+        Requires `EVENT_DELETE` (manager+). Refused with `409` while the event has
+        active registrations — cancel the event instead, which keeps the audit trail.
+        Cancelled registrations are removed along with the event, and the Cloudinary
+        cover asset is deleted.
+      operationId: deleteEvent
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Event deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: { $ref: '#/components/schemas/ObjectId' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Event still has active registrations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /events/{id}/publish:
+    post:
+      tags: [events]
+      summary: Publish an event
+      description: Requires `EVENT_PUBLISH` (manager+). `400` if already published.
+      operationId: publishEvent
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Event published
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events/{id}/unpublish:
+    post:
+      tags: [events]
+      summary: Revert an event to draft
+      description: Requires `EVENT_PUBLISH` (manager+). `400` if already a draft.
+      operationId: unpublishEvent
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Event unpublished
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events/{id}/cover:
+    post:
+      tags: [events]
+      summary: Upload or replace the cover image
+      description: >-
+        Requires `EVENT_UPDATE`. `multipart/form-data`, field name `image`.
+        Max 5 MB; jpeg, png, webp or gif. The previous asset is deleted only after
+        the new upload succeeds. Oversized files return `413`.
+      operationId: uploadEventCover
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        '200':
+          description: Cover uploaded
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: File exceeds the 5 MB limit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Cloudinary is not configured
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  # ── Registrations ───────────────────────────────────────────────────────────
+  /registrations:
+    post:
+      tags: [registrations]
+      summary: Register for an event
+      description: >-
+        Public, rate-limited, capture-only — no payment is taken. The event must be
+        published, not cancelled and not yet started. Price and currency are snapshotted
+        at sign-up. One active registration per email per event; re-registering returns
+        `409`, though a previously cancelled registration may sign up again.
+        Confirmation email is best-effort and never fails the request.
+      operationId: createRegistration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, name, email]
+              properties:
+                eventId: { $ref: '#/components/schemas/ObjectId' }
+                name: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email }
+                phone: { type: [string, 'null'] }
+      responses:
+        '201':
+          description: Registration captured
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id: { $ref: '#/components/schemas/ObjectId' }
+        '400':
+          description: Event not open — cancelled, unpublished, or already started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Already registered, or the event is full
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [registrations]
+      summary: List registrations
+      description: Requires `REGISTRATION_READ`. Phone and IP are omitted from list rows.
+      operationId: listRegistrations
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - name: search
+          in: query
+          description: Substring match on name or email. Regex metacharacters are escaped.
+          schema: { type: string }
+        - name: event
+          in: query
+          schema: { $ref: '#/components/schemas/ObjectId' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, confirmed, cancelled] }
+      responses:
+        '200':
+          description: Registrations fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Registration' }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /registrations/event/{eventId}:
+    get:
+      tags: [registrations]
+      summary: List everyone registered for one event
+      description: Requires `REGISTRATION_READ`.
+      operationId: listRegistrationsForEvent
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ObjectId' }
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Registrations fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Registration' }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /registrations/{id}:
+    get:
+      tags: [registrations]
+      summary: Get one registration
+      description: Requires `REGISTRATION_READ`. Includes `phone` so staff can make contact; IP stays hidden.
+      operationId: getRegistrationById
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Registration fetched
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Registration' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [registrations]
+      summary: Change a registration's status
+      description: >-
+        Requires `REGISTRATION_UPDATE`. Only `status` is settable — `paymentStatus`
+        is not writable until payment capture is implemented. Reactivating a cancelled
+        row returns `409` if an active one already exists for that event and email.
+      operationId: updateRegistration
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [pending, confirmed, cancelled] }
+      responses:
+        '200':
+          description: Registration updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: An active registration already exists for this event and email
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    delete:
+      tags: [registrations]
+      summary: Delete a registration
+      description: Requires `REGISTRATION_DELETE` (manager+).
+      operationId: deleteRegistration
+      security: [{ cookieAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/PathId' }]
+      responses:
+        '200':
+          description: Registration deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ── Generated: remaining endpoints ─────────────────────────────────────────
+  /auth/login/verify-otp:
+    post:
+      tags: [auth]
+      summary: Complete a 2FA login
+      description: >-
+        Second step when the account has `twoFactorEnabled`. Requires the short-lived `pending2fa` cookie set by `POST /auth/login`. On success the normal session cookies are issued.
+      operationId: verifyLoginOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otp]
+              properties:
+                otp: { type: string, description: 6-digit code emailed at step one }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400':
+          description: Invalid or expired code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: No pending login
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /user-management/permissions-matrix:
+    get:
+      tags: [user-management]
+      summary: Role → permission matrix
+      description: >-
+        Read-only. Returns the exact mapping the middleware enforces. Defined in source, so there is nothing to edit here; assigning a role to a *user* is `PATCH /user-management/users/{id}/role`. Staff and above.
+      operationId: getPermissionMatrix
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /user-management/users:
+    get:
+      tags: [user-management]
+      summary: List users
+      description: >-
+        Requires `USER_READ`.
+      operationId: listUsers
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [user-management]
+      summary: Create a user
+      description: >-
+        `multipart/form-data` accepted with an `avatar` file. Requires `USER_CREATE`.
+      operationId: createUser
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, email, role]
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                email: { type: string }
+                role: { type: string, description: admin | manager | staff | customer | student }
+                phone: { type: string }
+                avatar: { type: string, description: HTTPS URL }
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /user-management/users/{id}:
+    get:
+      tags: [user-management]
+      summary: Get a user
+      description: >-
+        Requires `USER_READ`.
+      operationId: getUserById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [user-management]
+      summary: Update a user profile
+      description: >-
+        Profile fields only. `role`, `status` and `isActive` are rejected here — use `PATCH /users/{id}/role`. Requires `USER_UPDATE`.
+      operationId: updateUser
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                phone: { type: string }
+                avatar: { type: string, description: HTTPS URL }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [user-management]
+      summary: Delete a user
+      description: >-
+        Requires `USER_DELETE`.
+      operationId: deleteUser
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /user-management/users/{id}/role:
+    patch:
+      tags: [user-management]
+      summary: Change a user's role or status
+      description: >-
+        Admin-only privilege change. Revokes the target's refresh tokens so the old role cannot outlive the change. Refuses to act on your own account. Requires `USER_ROLE_UPDATE`.
+      operationId: updateUserRole
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, description: admin | manager | staff | customer | student }
+                status: { type: string, description: pending | active | suspended }
+                isActive: { type: boolean }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400':
+          description: Cannot change your own role or status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /user-management/users/{id}/activity-logs:
+    get:
+      tags: [user-management]
+      summary: Audit trail for one user
+      description: >-
+        Requires `ACTIVITY_LOG_READ`.
+      operationId: getActivityLogsByUser
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /user-management/activity-logs:
+    get:
+      tags: [user-management]
+      summary: List audit entries
+      description: >-
+        Requires `ACTIVITY_LOG_READ`.
+      operationId: listActivityLogs
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [user-management]
+      summary: Write an audit entry
+      description: >-
+        Requires `ACTIVITY_LOG_CREATE`.
+      operationId: createActivityLog
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, resource, description]
+              properties:
+                action: { type: string }
+                resource: { type: string }
+                description: { type: string }
+                resourceId: { type: string }
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /user-management/activity-logs/{id}:
+    get:
+      tags: [user-management]
+      summary: Get one audit entry
+      description: >-
+        Requires `ACTIVITY_LOG_READ`.
+      operationId: getActivityLogById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/categories:
+    get:
+      tags: [store]
+      summary: List categories
+      operationId: getCategories
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+    post:
+      tags: [store]
+      summary: Create a category
+      description: >-
+        Requires `CATEGORY_CREATE`.
+      operationId: createCategory
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                parent: { type: string, description: Parent category id }
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /store/categories/{id}:
+    get:
+      tags: [store]
+      summary: Get a category
+      operationId: getCategoryById
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [store]
+      summary: Update a category
+      description: >-
+        Requires `CATEGORY_UPDATE`.
+      operationId: updateCategory
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [store]
+      summary: Delete a category
+      description: >-
+        Requires `CATEGORY_DELETE`.
+      operationId: deleteCategory
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/products:
+    get:
+      tags: [store]
+      summary: List products
+      description: >-
+        Public. `search` matches name or SKU; regex metacharacters are escaped.
+      operationId: getProducts
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+        - { $ref: '#/components/parameters/SearchQuery' }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: parentCategoryName, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: isFeatured, in: query, schema: { type: string, enum: ['true'] } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+    post:
+      tags: [store]
+      summary: Create a product
+      description: >-
+        `multipart/form-data`; up to 5 images on the `imageFiles` field. Requires `PRODUCT_CREATE`.
+      operationId: createProduct
+      security: [{ cookieAuth: [] }]
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /store/products/{id}:
+    get:
+      tags: [store]
+      summary: Get a product
+      operationId: getProductById
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [store]
+      summary: Update a product
+      description: >-
+        `multipart/form-data`; up to 5 images on the `imageFiles` field. Requires `PRODUCT_UPDATE`.
+      operationId: updateProduct
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [store]
+      summary: Delete a product
+      description: >-
+        Requires `PRODUCT_DELETE`.
+      operationId: deleteProduct
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/products/{id}/reviews:
+    get:
+      tags: [store]
+      summary: List reviews for a product
+      operationId: getProductReviews
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [store]
+      summary: Write a review
+      description: >-
+        Any signed-in user. The server checks that this account actually purchased the product (matched on order email, completed orders only) and allows one review per product. Requires a signed-in account.
+      operationId: createReview
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating, comment]
+              properties:
+                rating: { type: integer, description: 1–5 }
+                comment: { type: string }
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '403':
+          description: You have not purchased this product
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: You have already reviewed this product
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/products/{id}/reviews/{reviewId}:
+    put:
+      tags: [store]
+      summary: Edit your own review
+      description: >-
+        Requires a signed-in account.
+      operationId: updateReview
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+        - { name: reviewId, in: path, required: true, schema: { $ref: '#/components/schemas/ObjectId' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rating: { type: integer, description: 1–5 }
+                comment: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [store]
+      summary: Delete a review
+      description: >-
+        Permitted for the review's author, or for admin/manager. Requires a signed-in account.
+      operationId: deleteReview
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+        - { name: reviewId, in: path, required: true, schema: { $ref: '#/components/schemas/ObjectId' } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/products/{id}/reviews/{reviewId}/status:
+    patch:
+      tags: [store]
+      summary: Hide a review (moderation)
+      description: >-
+        Soft-delete: sets `isActive: false` and re-syncs the product rating. Requires `REVIEW_MODERATE`.
+      operationId: removeReview
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+        - { name: reviewId, in: path, required: true, schema: { $ref: '#/components/schemas/ObjectId' } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/promotions:
+    get:
+      tags: [store]
+      summary: List promotions
+      operationId: getPromotions
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+    post:
+      tags: [store]
+      summary: Create a promotion
+      description: >-
+        Requires `PROMOTION_CREATE`.
+      operationId: createPromotion
+      security: [{ cookieAuth: [] }]
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /store/promotions/code/{code}:
+    get:
+      tags: [store]
+      summary: Look up a promotion by code
+      operationId: getPromotionByCode
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/promotions/validate:
+    post:
+      tags: [store]
+      summary: Validate a promo code at checkout
+      description: >-
+        Public — the checkout needs it before a session exists.
+      operationId: validatePromotion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /store/promotions/{id}:
+    get:
+      tags: [store]
+      summary: Get a promotion
+      operationId: getPromotionById
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [store]
+      summary: Update a promotion
+      description: >-
+        Requires `PROMOTION_UPDATE`.
+      operationId: updatePromotion
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [store]
+      summary: Delete a promotion
+      description: >-
+        Requires `PROMOTION_DELETE`.
+      operationId: deletePromotion
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/promotions/{id}/products:
+    get:
+      tags: [store]
+      summary: Products covered by a promotion
+      operationId: getPromotionProducts
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/promotions/{id}/status:
+    patch:
+      tags: [store]
+      summary: Activate or deactivate a promotion
+      description: >-
+        Requires `PROMOTION_UPDATE`.
+      operationId: setPromotionStatus
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isActive]
+              properties:
+                isActive: { type: boolean }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/inventory:
+    get:
+      tags: [store]
+      summary: List stock levels
+      description: >-
+        Requires `INVENTORY_READ`.
+      operationId: getInventory
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /store/inventory/{id}:
+    get:
+      tags: [store]
+      summary: Get one stock record
+      description: >-
+        Requires `INVENTORY_READ`.
+      operationId: getInventoryById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [store]
+      summary: Adjust stock
+      description: >-
+        Requires `INVENTORY_UPDATE`.
+      operationId: updateInventory
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity: { type: integer }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/orders:
+    get:
+      tags: [store]
+      summary: List orders
+      description: >-
+        Returns customer contact details, so it is staff-only. Requires `ORDER_READ`.
+      operationId: getOrders
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [store]
+      summary: Place an order
+      description: >-
+        Public — guest checkout is supported.
+      operationId: createOrder
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+
+  /store/orders/verify/{txRef}:
+    get:
+      tags: [store]
+      summary: Verify payment by transaction reference
+      description: >-
+        Public: the payment provider redirects the shopper back here.
+      operationId: verifyOrderPayment
+      parameters:
+        - { name: txRef, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/orders/{id}:
+    get:
+      tags: [store]
+      summary: Get an order
+      description: >-
+        Staff-only: orders carry no user reference, so there is no way to scope this to 'my own order' yet. Requires `ORDER_READ`.
+      operationId: getOrderById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [store]
+      summary: Update an order
+      description: >-
+        Requires `ORDER_UPDATE`.
+      operationId: updateOrder
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /store/config:
+    get:
+      tags: [store]
+      summary: Storefront configuration
+      description: >-
+        Public — the shop front renders from it.
+      operationId: getStoreConfig
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+    put:
+      tags: [store]
+      summary: Update storefront configuration
+      description: >-
+        Requires `STORE_CONFIG_UPDATE`.
+      operationId: updateStoreConfig
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /community/donations:
+    get:
+      tags: [community]
+      summary: List money donations
+      description: >-
+        Donor PII — staff only. Requires `DONATION_READ`.
+      operationId: getDonations
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [community]
+      summary: Make a donation
+      description: >-
+        Public. Returns a PayChangu checkout reference.
+      operationId: createDonation
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+
+  /community/donations/verify/{txRef}:
+    get:
+      tags: [community]
+      summary: Verify a donation payment
+      operationId: verifyDonationPayment
+      parameters:
+        - { name: txRef, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/donations/paychangu/callback:
+    get:
+      tags: [community]
+      summary: PayChangu browser return URL
+      description: >-
+        Public. Accepts any method — the provider is inconsistent about which it uses.
+      operationId: payChanguCallback
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+
+  /community/donations/paychangu/webhook:
+    post:
+      tags: [community]
+      summary: PayChangu server webhook
+      description: >-
+        Public by necessity, but authenticated by an HMAC-SHA256 `Signature` header verified against the raw body with a timing-safe compare. An unsigned or mismatched request is rejected with `401`.
+      operationId: payChanguWebhook
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401':
+          description: Missing or invalid webhook signature
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /community/donations/{id}:
+    get:
+      tags: [community]
+      summary: Get a donation
+      description: >-
+        Requires `DONATION_READ`.
+      operationId: getDonationById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [community]
+      summary: Update a donation
+      description: >-
+        Requires `DONATION_MANAGE`.
+      operationId: updateDonation
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/donations/in-kind:
+    get:
+      tags: [community]
+      summary: List in-kind offers
+      description: >-
+        Requires `IN_KIND_READ`.
+      operationId: getInKindDonations
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [community]
+      summary: Offer goods or items
+      description: >-
+        Public, rate-limited.
+      operationId: createInKindDonation
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /community/donations/in-kind/{id}:
+    get:
+      tags: [community]
+      summary: Get an in-kind offer
+      description: >-
+        Requires `IN_KIND_READ`.
+      operationId: getInKindDonationById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/donations/in-kind/{id}/status:
+    patch:
+      tags: [community]
+      summary: Review an in-kind offer
+      description: >-
+        Requires `IN_KIND_MANAGE`.
+      operationId: updateInKindDonationStatus
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/donations/in-kind/{id}/notes:
+    patch:
+      tags: [community]
+      summary: Annotate an in-kind offer
+      description: >-
+        Requires `IN_KIND_MANAGE`.
+      operationId: updateInKindDonationNotes
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/affiliates:
+    get:
+      tags: [community]
+      summary: List affiliates
+      description: >-
+        Public — affiliates are shown on the site.
+      operationId: getAffiliates
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+    post:
+      tags: [community]
+      summary: Add an affiliate
+      description: >-
+        `multipart/form-data` with an optional `logo` file. Requires `AFFILIATE_CREATE`.
+      operationId: createAffiliate
+      security: [{ cookieAuth: [] }]
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /community/affiliates/{id}:
+    get:
+      tags: [community]
+      summary: Get an affiliate
+      operationId: getAffiliateById
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [community]
+      summary: Update an affiliate
+      description: >-
+        `multipart/form-data` with an optional `logo` file. Requires `AFFILIATE_UPDATE`.
+      operationId: updateAffiliate
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers:
+    get:
+      tags: [community]
+      summary: List volunteers
+      description: >-
+        Applicant PII — staff only. Requires `VOLUNTEER_READ`.
+      operationId: getVolunteers
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [community]
+      summary: Apply to volunteer
+      description: >-
+        Public, rate-limited.
+      operationId: createVolunteer
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /community/volunteers/{id}:
+    get:
+      tags: [community]
+      summary: Get a volunteer
+      description: >-
+        Requires `VOLUNTEER_READ`.
+      operationId: getVolunteerById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/review:
+    patch:
+      tags: [community]
+      summary: Start reviewing an application
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: reviewVolunteer
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/approve:
+    patch:
+      tags: [community]
+      summary: Approve a volunteer
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: approveVolunteer
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/reject:
+    patch:
+      tags: [community]
+      summary: Reject a volunteer
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: rejectVolunteer
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/activate:
+    patch:
+      tags: [community]
+      summary: Activate a volunteer
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: activateVolunteer
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/deactivate:
+    patch:
+      tags: [community]
+      summary: Deactivate a volunteer
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: deactivateVolunteer
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /community/volunteers/{id}/notes:
+    patch:
+      tags: [community]
+      summary: Annotate a volunteer
+      description: >-
+        Requires `VOLUNTEER_MANAGE`.
+      operationId: updateVolunteerNotes
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications:
+    get:
+      tags: [applications]
+      summary: List all applications
+      description: >-
+        Applicant PII — staff only. Requires `APPLICATION_READ`.
+      operationId: getApplications
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+        - { $ref: '#/components/parameters/SearchQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /applications/music:
+    post:
+      tags: [applications]
+      summary: Submit a music application
+      description: >-
+        Public, rate-limited.
+      operationId: createMusicApplication
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [applications]
+      summary: List music applications
+      description: >-
+        Requires `APPLICATION_READ`.
+      operationId: getMusicApplications
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /applications/arts-culture:
+    post:
+      tags: [applications]
+      summary: Submit a arts &amp; culture application
+      description: >-
+        Public, rate-limited.
+      operationId: createArtsCultureApplication
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      tags: [applications]
+      summary: List arts &amp; culture applications
+      description: >-
+        Requires `APPLICATION_READ`.
+      operationId: getArtsCultureApplications
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PageQuery' }
+        - { $ref: '#/components/parameters/LimitQuery' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { type: object } }
+                      meta: { $ref: '#/components/schemas/ApiMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /applications/{id}:
+    get:
+      tags: [applications]
+      summary: Get an application
+      description: >-
+        Requires `APPLICATION_READ`.
+      operationId: getApplicationById
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{id}/status:
+    patch:
+      tags: [applications]
+      summary: Set application status
+      description: >-
+        Requires `APPLICATION_REVIEW`.
+      operationId: updateApplicationStatus
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{id}/approve:
+    post:
+      tags: [applications]
+      summary: Approve an application
+      description: >-
+        Creates a `student` account for the applicant and emails a set-password link. Requires `APPLICATION_REVIEW`.
+      operationId: approveApplication
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{id}/reject:
+    post:
+      tags: [applications]
+      summary: Reject an application
+      description: >-
+        Requires `APPLICATION_REVIEW`.
+      operationId: rejectApplication
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /applications/{id}/on-hold:
+    post:
+      tags: [applications]
+      summary: Put an application on hold
+      description: >-
+        Requires `APPLICATION_REVIEW`.
+      operationId: holdApplication
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PathId' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /analytics/overview:
+    get:
+      tags: [analytics]
+      summary: Headline figures across all domains
+      description: >-
+        Internal business data. The whole router is staff-only and rate-limited to 60 requests per 15 minutes. Staff and above.
+      operationId: getOverviewStats
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /analytics/store:
+    get:
+      tags: [analytics]
+      summary: Store revenue and order figures
+      description: >-
+        Staff and above.
+      operationId: getStoreAnalytics
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /analytics/donations:
+    get:
+      tags: [analytics]
+      summary: Donation totals
+      description: >-
+        Staff and above.
+      operationId: getDonationsAnalytics
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /analytics/applications:
+    get:
+      tags: [analytics]
+      summary: Application counts by status
+      description: >-
+        Staff and above.
+      operationId: getApplicationsAnalytics
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /analytics/community:
+    get:
+      tags: [analytics]
+      summary: Volunteer and affiliate counts
+      description: >-
+        Staff and above.
+      operationId: getCommunityAnalytics
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /analytics/recent-activity:
+    get:
+      tags: [analytics]
+      summary: Latest audit-trail entries
+      description: >-
+        Staff and above.
+      operationId: getRecentActivity
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /settings/admin:
+    get:
+      tags: [settings]
+      summary: Full settings document
+      description: >-
+        Includes the arbitrary `custom` key/value map and `updatedBy`, both of which `GET /settings` deliberately withholds from the public projection. Requires `SETTINGS_READ`.
+      operationId: getAdminSettings
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessResponse'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+

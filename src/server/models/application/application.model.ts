@@ -170,7 +170,17 @@ const ApplicationSchema = new Schema(
 
 ApplicationSchema.index({ programType: 1, status: 1, createdAt: -1 });
 ApplicationSchema.index({ email: 1, programType: 1 });
-ApplicationSchema.index({ studentUserId: 1 }, { unique: true, sparse: true });
+/**
+ * One application per linked student account.
+ *
+ * Partial, not sparse: studentUserId defaults to null, and sparse only skips
+ * MISSING fields — an explicit null still indexes, so the second unapproved
+ * application would collide with E11000.
+ */
+ApplicationSchema.index(
+  { studentUserId: 1 },
+  { unique: true, partialFilterExpression: { studentUserId: { $type: "objectId" } } },
+);
 ApplicationSchema.index({
   firstName: "text",
   lastName: "text",

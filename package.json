@@ -25,6 +25,9 @@
     "start": "node dist/server.js",
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
+    "seed": "tsx src/database/seed/seed.demo.ts",
+    "seed:fresh": "tsx src/database/seed/seed.demo.ts --fresh",
+    "db:reset": "tsx src/database/seed/reset.ts",
     "seed:store": "tsx src/database/seed/seed.store.ts",
     "seed:store:clear": "tsx src/database/seed/seed.store.ts --clear"
   },
@@ -56,6 +59,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@faker-js/faker": "^10.6.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/compression": "^1.8.1",
     "@types/cookie-parser": "^1.4.10",

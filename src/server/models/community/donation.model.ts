@@ -86,9 +86,6 @@ const DonationSchema = new Schema(
       type: String,
       trim: true,
       default: null,
-      unique: true,
-      sparse: true,
-      index: true,
     },
 
     checkoutUrl: {
@@ -164,6 +161,20 @@ const DonationSchema = new Schema(
     },
   },
   { timestamps: true, versionKey: false },
+);
+
+/**
+ * Unique only across documents that actually hold a txRef.
+ *
+ * `unique + sparse` does NOT work here: sparse skips documents where the field is
+ * MISSING, but `default: null` writes an explicit null, so every row without a
+ * txRef collides on the second insert with E11000. A partial index scoped to
+ * strings is the supported equivalent — the same approach registration.model.ts
+ * uses for its active-status constraint.
+ */
+DonationSchema.index(
+  { txRef: 1 },
+  { unique: true, partialFilterExpression: { txRef: { $type: "string" } } },
 );
 
 export type Donation = InferSchemaType<typeof DonationSchema> & {

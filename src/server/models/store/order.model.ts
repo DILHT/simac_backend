@@ -214,8 +214,6 @@ const OrderSchema = new Schema(
       type: String,
       trim: true,
       default: null,
-      unique: true,
-      sparse: true,
     },
     checkoutUrl: {
       type: String,
@@ -238,6 +236,20 @@ const OrderSchema = new Schema(
 OrderSchema.index({ customerEmail: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
 OrderSchema.index({ orderStatus: 1, createdAt: -1 });
+
+/**
+ * Unique only across documents that actually hold a txRef.
+ *
+ * `unique + sparse` does NOT work here: sparse skips documents where the field is
+ * MISSING, but `default: null` writes an explicit null, so every row without a
+ * txRef collides on the second insert with E11000. A partial index scoped to
+ * strings is the supported equivalent — the same approach registration.model.ts
+ * uses for its active-status constraint.
+ */
+OrderSchema.index(
+  { txRef: 1 },
+  { unique: true, partialFilterExpression: { txRef: { $type: "string" } } },
+);
 
 export type Order = InferSchemaType<typeof OrderSchema> & {
   _id: Types.ObjectId;

@@ -48,8 +48,6 @@ const AffiliateSchema = new Schema(
       trim: true,
       lowercase: true,
       default: null,
-      unique: true,
-      sparse: true,
     },
 
     status: {
@@ -87,6 +85,20 @@ const AffiliateSchema = new Schema(
     },
   },
   { timestamps: true, versionKey: false },
+);
+
+/**
+ * Unique only across documents that actually hold a email.
+ *
+ * `unique + sparse` does NOT work here: sparse skips documents where the field is
+ * MISSING, but `default: null` writes an explicit null, so every row without a
+ * email collides on the second insert with E11000. A partial index scoped to
+ * strings is the supported equivalent — the same approach registration.model.ts
+ * uses for its active-status constraint.
+ */
+AffiliateSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: "string" } } },
 );
 
 export type Affiliate = InferSchemaType<typeof AffiliateSchema> & {

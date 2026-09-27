@@ -1,6 +1,8 @@
 import type { Request, Response } from "express";
 import { Types } from "mongoose";
 import { EventModel } from "@/server/models/event";
+import { RegistrationModel } from "@/server/models/registration";
+import { ACTIVE_REGISTRATION_STATUSES } from "@/types/registration.types";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -33,9 +35,9 @@ const findEventOrFail = async (rawId: string | string[]) => {
 /**
  * Shared query to filter translation.
  *
- * NOTE: validateRequest only validates, it never writes parsed output back onto
- * req, so the zod .default() values never arrive here. Every default below is
- * re-applied explicitly. Do not "simplify" these ?? away.
+ * validateRequest applies zod's parsed output to req.query, so schema defaults
+ * (timeframe, sortBy, sortOrder) are guaranteed present by the time a handler
+ * runs. `featured` stays a string deliberately — see listEventsQuerySchema.
  */
 const applyCommonFilters = (
   filter: Record<string, unknown>,
@@ -48,9 +50,8 @@ const applyCommonFilters = (
   if (query.featured === "true") filter.featured = true;
   else if (query.featured === "false") filter.featured = false;
 
-  const timeframe = query.timeframe ?? "all";
-  if (timeframe === "upcoming") filter.startDate = { $gte: new Date() };
-  else if (timeframe === "past") filter.startDate = { $lt: new Date() };
+  if (query.timeframe === "upcoming") filter.startDate = { $gte: new Date() };
+  else if (query.timeframe === "past") filter.startDate = { $lt: new Date() };
 };
 
 // ═════ PUBLIC ═══════════════════════════════════════════════════
@@ -143,8 +144,10 @@ export const listAdminEvents = asyncHandler(
     if (query.status) filter.status = query.status;
     applyCommonFilters(filter, query);
 
+    // Newest-created first: an admin opening this list wants what they just
+    // added at the top, not the oldest event on record.
     const sortBy = query.sortBy ?? "createdAt";
-    const sortOrder = query.sortOrder === "desc" ? -1 : 1;
+    const sortOrder = query.sortOrder === "asc" ? 1 : -1;
 
     const [items, total] = await Promise.all([
       EventModel.find(filter)
@@ -259,8 +262,27 @@ export const updateEvent = asyncHandler(async (req: Request, res: Response) => {
 
 export const deleteEvent = asyncHandler(async (req: Request, res: Response) => {
   const event = await findEventOrFail(req.params.id);
-  const oldPublicId = event.coverImage?.publicId;
 
+  // Refuse to delete an event people have signed up for. Deleting it would
+  // orphan those rows — they keep an `amount` owed against an event that no
+  // longer exists, and every `populate("event")` on them resolves to null.
+  // Cancelling the event is the non-destructive path and keeps the audit trail.
+  const activeRegistrations = await RegistrationModel.countDocuments({
+    event: event._id,
+    status: { $in: [...ACTIVE_REGISTRATION_STATUSES] },
+  });
+  if (activeRegistrations > 0) {
+    throw new ApiError(
+      409,
+      `This event has ${activeRegistrations} active registration(s). Cancel the event instead of deleting it, or remove the registrations first.`,
+    );
+  }
+
+  // Only cancelled registrations remain; drop them with the event so nothing
+  // is left pointing at a missing document.
+  await RegistrationModel.deleteMany({ event: event._id });
+
+  const oldPublicId = event.coverImage?.publicId;
   await event.deleteOne();
 
   // Actually remove the asset - no orphaned Cloudinary billing.

@@ -56,9 +56,14 @@ app.use(compression());
 
 if (!isProd) app.use(morgan("dev"));
 
-// Swagger UI — only outside production. Wrapped because this runs at import
-// time: a missing openapi.yaml would otherwise take the whole server down.
-if (!isProd) {
+// Swagger UI, served in production too (API_DOCS_ENABLED=false takes it down).
+// openapi.yaml is read from the working directory at import time and is tracked
+// in git, so it ships with the deploy; the try/catch means a missing or invalid
+// spec disables the docs rather than taking the whole server down.
+//
+// NOTE: this publishes a complete map of every endpoint, including admin ones.
+// The endpoints themselves stay guarded, but the shape of the API is public.
+if (env.API_DOCS_ENABLED === "true") {
   try {
     const spec = yaml.load(
       readFileSync(resolve(process.cwd(), "openapi.yaml"), "utf8"),

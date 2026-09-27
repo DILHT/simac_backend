@@ -43,6 +43,13 @@ const envSchema = z.object({
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
 
+  /**
+   * Serve the Swagger UI at /api/v1/docs. Enabled everywhere by default,
+   * production included. Set to "false" to take the docs down without a deploy.
+   * A string enum, not z.coerce.boolean() — that would read "false" as true.
+   */
+  API_DOCS_ENABLED: z.enum(["true", "false"]).default("true"),
+
   EMAIL_FROM_NAME: z.string().default("SIMAC"),
 
   // Optional: email.ts logs to the console when unset, so the app still boots.

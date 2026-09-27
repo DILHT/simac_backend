@@ -9,6 +9,7 @@ import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { param } from "@/server/utils/params";
 import { escapeHtml } from "@/server/utils/escapeHtml";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import { sendEmail } from "@/config/email";
 import {
   assertEventOpenForRegistration,
@@ -17,6 +18,7 @@ import {
   isDuplicateKeyError,
 } from "@/server/utils/registration.utils";
 import { ACTIVE_REGISTRATION_STATUSES } from "@/types/registration.types";
+import { MANAGEMENT_ROLES } from "@/types/roles";
 import type {
   CreateRegistrationDTO,
   UpdateRegistrationDTO,
@@ -178,13 +180,16 @@ const notifyOfRegistration = async (
     `;
 
     const admins = await UserModel.find({
-      role: { $in: ["admin", "manager"] },
+      role: { $in: [...MANAGEMENT_ROLES] },
       status: "active",
     })
       .select("email")
       .lean();
 
-    await Promise.all([
+    // sendEmail resolves with { ok: false } rather than throwing, so the
+    // surrounding try/catch would never see a delivery failure. Inspect the
+    // results explicitly or a registrant silently never gets their confirmation.
+    const results = await Promise.all([
       sendEmail({
         to: notice.registrantEmail,
         subject: `Registration confirmed: ${notice.eventTitle}`,
@@ -200,6 +205,14 @@ const notifyOfRegistration = async (
         }),
       ),
     ]);
+
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length > 0) {
+      console.error(
+        `[registration] ${failed.length}/${results.length} notification email(s) failed:`,
+        failed.map((r) => r.error).join("; "),
+      );
+    }
   } catch (err) {
     console.error("Failed to send registration notifications:", err);
   }
@@ -215,7 +228,9 @@ const buildListFilter = (
   }
   if (query.status) filter.status = query.status;
   if (query.search) {
-    const rx = new RegExp(query.search, "i");
+    // Escaped: raw user input in a RegExp blocks the whole event loop on a
+    // backtracking pattern. See escapeRegex.
+    const rx = containsMatcher(query.search);
     filter.$or = [{ name: rx }, { email: rx }];
   }
   return filter;

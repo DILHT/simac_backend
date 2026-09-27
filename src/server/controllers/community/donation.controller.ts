@@ -4,6 +4,7 @@ import { Types } from "mongoose";
 import { DonationModel } from "@/server/models/community/donation.model";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
@@ -344,8 +345,7 @@ export const getDonations = asyncHandler(
     if (currency) filter.currency = currency;
 
     if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(escaped, "i");
+      const regex = containsMatcher(search);
       filter.$or = [
         { fullName: regex },
         { email: regex },

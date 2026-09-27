@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import { ApplicationModel } from "@/server/models/application";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
@@ -37,8 +38,7 @@ function buildApplicationFilter(
   }
 
   if (query.search) {
-    const escaped = query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(escaped, "i");
+    const regex = containsMatcher(query.search);
 
     filter.$or = [
       { firstName: regex },

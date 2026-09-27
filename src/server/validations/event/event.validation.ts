@@ -162,10 +162,12 @@ export const listEventsQuerySchema = z.object({
     // Query strings are text — "false" is truthy, so never z.coerce.boolean().
     featured: z.enum(["true", "false"]).optional(),
     timeframe: z.enum(EVENT_TIMEFRAMES).default("all"),
-    sortBy: z
-      .enum(["startDate", "createdAt", "title", "views"])
-      .default("startDate"),
-    sortOrder: z.enum(["asc", "desc"]).default("asc"),
+    // No defaults here on purpose: the public listing wants soonest-first by
+    // startDate, the admin listing wants newest-created first. A schema default
+    // would always win over the handler's `??` and silently impose one of them
+    // on both. Each handler applies its own.
+    sortBy: z.enum(["startDate", "createdAt", "title", "views"]).optional(),
+    sortOrder: z.enum(["asc", "desc"]).optional(),
   }),
 });
 

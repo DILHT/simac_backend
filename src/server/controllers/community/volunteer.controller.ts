@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { VolunteerModel } from "@/server/models/community";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
@@ -158,8 +159,7 @@ export const getVolunteers = asyncHandler(
     }
 
     if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(escaped, "i");
+      const regex = containsMatcher(search);
       filter.$or = [
         { fullName: regex },
         { email: regex },

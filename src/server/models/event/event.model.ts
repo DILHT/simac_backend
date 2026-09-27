@@ -11,10 +11,11 @@ const EventSchema = new Schema(
     slug: {
       type: String,
       required: true,
+      // `unique` already creates the index; adding `index: true` as well makes
+      // mongoose warn about a duplicate schema index.
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     description: {
       type: String,

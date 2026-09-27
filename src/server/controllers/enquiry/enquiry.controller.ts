@@ -6,6 +6,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { MANAGEMENT_ROLES } from "@/types/roles";
 import { sendResponse } from "@/server/utils/ApiResponse";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { param } from "@/server/utils/params";
 import { sendEmail } from "@/config/email";
@@ -109,7 +110,7 @@ export const listEnquiries = asyncHandler(
     const filter: Record<string, unknown> = {};
     if (query.status) filter.status = query.status;
     if (query.search) {
-      const rx = new RegExp(query.search, "i");
+      const rx = containsMatcher(query.search);
       filter.$or = [{ name: rx }, { email: rx }, { subject: rx }];
     }
 

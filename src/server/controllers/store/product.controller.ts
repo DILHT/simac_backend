@@ -15,6 +15,7 @@ import slugify from "slugify";
 import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeProductImages } from "@/server/utils/image";
 import { uploadToCloudinary } from "@/server/utils/cloudinary";
+import { containsMatcher } from "@/server/utils/escapeRegex";
 import type { IProductImage } from "@/types/store.types";
 import type { CreateProductDTO } from "@/server/validations/store/product.validation";
 
@@ -142,14 +143,14 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   if (status) filter.status = status;
   if (isFeatured === "true") filter.isFeatured = true;
   if (search) {
-    filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { sku: { $regex: search, $options: "i" } },
-    ];
+    // Escaped: this endpoint is PUBLIC, so an unescaped pattern here is an
+    // unauthenticated backtracking attack against mongod. See escapeRegex.
+    const rx = containsMatcher(search);
+    filter.$or = [{ name: rx }, { sku: rx }];
   }
   if (category) {
     const categoryDoc = await CategoryModel.findOne({
-      name: { $regex: new RegExp(String(category), "i") },
+      name: containsMatcher(String(category)),
     });
     if (categoryDoc) {
       filter.categories = categoryDoc._id;
@@ -158,7 +159,7 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   // Filter by all sub-categories whose parent matches the given name
   if (parentCategoryName) {
     const parentDoc = await CategoryModel.findOne({
-      name: { $regex: new RegExp(String(parentCategoryName), "i") },
+      name: containsMatcher(String(parentCategoryName)),
       parent: null,
     });
     if (parentDoc) {

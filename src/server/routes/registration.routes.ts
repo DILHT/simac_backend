@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { validateRequest } from "@/server/middleware/validate-request";
-import { requireStaff } from "@/server/middleware/auth.middleware";
+import {
+  requireStaff,
+  requirePermission,
+} from "@/server/middleware/auth.middleware";
+import { PERMISSIONS as P } from "@/types/permissions";
 import { eventRegistrationLimiter } from "@/server/middleware/rate-limit";
 import {
   createRegistrationSchema,
@@ -34,30 +38,35 @@ registrationRouter.post(
 registrationRouter.get(
   "/event/:eventId",
   ...requireStaff,
+  requirePermission(P.REGISTRATION_READ),
   validateRequest(eventIdParamSchema),
   listRegistrationsForEvent,
 );
 registrationRouter.get(
   "/",
   ...requireStaff,
+  requirePermission(P.REGISTRATION_READ),
   validateRequest(listRegistrationsQuerySchema),
   listRegistrations,
 );
 registrationRouter.get(
   "/:id",
   ...requireStaff,
+  requirePermission(P.REGISTRATION_READ),
   validateRequest(registrationIdSchema),
   getRegistrationById,
 );
 registrationRouter.patch(
   "/:id",
   ...requireStaff,
+  requirePermission(P.REGISTRATION_UPDATE),
   validateRequest(updateRegistrationSchema),
   updateRegistration,
 );
 registrationRouter.delete(
   "/:id",
   ...requireStaff,
+  requirePermission(P.REGISTRATION_DELETE),
   validateRequest(registrationIdSchema),
   deleteRegistration,
 );

@@ -25,6 +25,7 @@
     "start": "node dist/server.js",
     "lint": "eslint src",
     "type-check": "tsc --noEmit",
+    "mail:check": "tsx src/scripts/mail-check.ts",
     "seed": "tsx src/database/seed/seed.demo.ts",
     "seed:fresh": "tsx src/database/seed/seed.demo.ts --fresh",
     "db:reset": "tsx src/database/seed/reset.ts",

@@ -29,11 +29,41 @@ if (env.TRUST_PROXY_HOPS > 0) {
 
 //security & parsing
 app.use(helmet());
-// With credentials:true, allowing localhost in prod would let any developer's
-// page make credentialed calls against live data.
-const allowedOrigins = isProd
-  ? [env.FRONTEND_URL]
-  : [env.FRONTEND_URL, "http://localhost:3000", "http://localhost:5173"];
+
+// Normalised to scheme://host[:port] — an Origin header carries no path or
+// trailing slash, so "https://app.example.com/" would match nothing.
+// localhost is dev-only: with credentials:true it would otherwise let any
+// developer's page call live data.
+const normalizeOrigin = (value: string): string | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    console.warn(`⚠️  Ignoring malformed CORS origin: ${trimmed}`);
+    return null;
+  }
+};
+
+const allowedOrigins = [
+  ...new Set(
+    [
+      env.FRONTEND_URL,
+      ...(env.CORS_ORIGINS?.split(",") ?? []),
+      ...(isProd
+        ? []
+        : [
+            "http://localhost:3000",
+            "http://localhost:5173",
+            "http://localhost:3032",
+          ]),
+    ]
+      .map(normalizeOrigin)
+      .filter((o): o is string => o !== null),
+  ),
+];
+
+console.log(`🔓 CORS origins: ${allowedOrigins.join(", ")}`);
 
 app.use(
   cors({

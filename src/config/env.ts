@@ -31,7 +31,12 @@ const envSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
 
-  FRONTEND_URL: z.url(),
+  // Trailing slash stripped: Origin headers carry none, and this is
+  // concatenated with paths for redirects and email links.
+  FRONTEND_URL: z.url().transform((u) => u.replace(/\/+$/, "")),
+
+  /** Extra CORS origins, comma-separated. FRONTEND_URL is always allowed. */
+  CORS_ORIGINS: optional(z.string()),
 
   // COOKIE_DOMAIN removed: it was never read, and the frontend/backend are
   // separate origins using sameSite=none, which needs no Domain attribute.

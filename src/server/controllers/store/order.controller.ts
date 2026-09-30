@@ -14,6 +14,8 @@ import {
 } from "@/server/utils/store.utils";
 import { sanitizeMetadata } from "@/server/utils/string.utils";
 import { env } from "@/config/env";
+import { UserModel } from "@/server/models/user";
+import { getAuthUser } from "@/server/utils/request.utils";
 import type {
   CreateOrderDTO,
   UpdateOrderDTO,
@@ -93,6 +95,46 @@ export const getOrders = asyncHandler(async (req: Request, res: Response) => {
   const [orders, total] = await Promise.all([
     OrderModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
     OrderModel.countDocuments(),
+  ]);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: "Orders fetched successfully",
+    data: orders,
+    meta: getPaginationMeta(total, page, limit),
+  });
+});
+
+/**
+ * GET /store/orders/mine — the signed-in customer's own orders.
+ *
+ * Orders carry no user reference, only `customerEmail`, so ownership is proven
+ * by the email instead. That is sound because registration verifies the address
+ * by emailed OTP: holding a verified email means holding the mailbox. It also
+ * means orders placed as a guest on the same address appear once the person
+ * registers, which is what a shopper expects.
+ *
+ * SECURITY: the address comes from the authenticated user record, never from
+ * the request — a client-supplied email would read any customer's orders. An
+ * unverified address returns nothing rather than someone else's history.
+ */
+export const getMyOrders = asyncHandler(async (req: Request, res: Response) => {
+  const { page, limit, skip } = getPagination(req.query);
+
+  const user = await UserModel.findById(getAuthUser(req).id);
+
+  if (!user?.emailVerified) {
+    throw new ApiError(403, "Verify your email address to see your orders");
+  }
+
+  const filter = { customerEmail: user.email };
+
+  const [orders, total] = await Promise.all([
+    OrderModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit),
+    OrderModel.countDocuments(filter),
   ]);
 
   sendResponse(res, {

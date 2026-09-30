@@ -41,6 +41,7 @@ import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTempl
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
 import { ROLES } from "@/types/roles";
+import { permissionsFor } from "@/types/permissions";
 
 // ─── Tunables ─────────────────────────────────────────────────────
 const MAX_FAILED_LOGINS = 5;
@@ -443,7 +444,12 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: 200,
     message: "Current user fetched",
-    data: { user: user.toSafeObject() },
+    // `permissions` ships with the session so the admin UI can hide what the
+    // user cannot do. It is derived from the role on every request, so it
+    // cannot drift from what requirePermission() enforces.
+    data: {
+      user: { ...user.toSafeObject(), permissions: permissionsFor(user.role) },
+    },
   });
 });
 

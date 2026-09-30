@@ -32,12 +32,11 @@ import type {
   VerifyOtpDTO,
   ForgotPasswordDTO,
   ResetPasswordDTO,
-  InviteUserDTO,
   SetPasswordDTO,
   VerifyLoginOtpDTO,
 } from "@/server/validations/auth";
 import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_SECONDS, otpExpiryDate } from "@/server/utils/otp";
-import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
+import { frontendUrl, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
 import { ROLES } from "@/types/roles";
@@ -47,7 +46,6 @@ import { permissionsFor } from "@/types/permissions";
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
 const RESET_TOKEN_EXPIRY_MINUTES = 30;
-const INVITE_TOKEN_EXPIRY_DAYS = 7;
 
 // ─── Register ─────────────────────────────────────────────────────
 /**
@@ -670,70 +668,6 @@ export const resetPassword = asyncHandler(
 
 
 // ─── Admin Invite User ───────────────────────────────────────────
-export const inviteUser = asyncHandler(
-  async (req: Request, res: Response) => {
-    const body = req.body as InviteUserDTO;
-
-    if (!req.user) {
-      throw new ApiError(401, "Authentication required");
-    }
-
-    const existing = await UserModel.findOne({ email: body.email });
-    if (existing) {
-      throw new ApiError(409, "An account with this email already exists");
-    }
-
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(rawToken)
-      .digest("hex");
-
-    // Inviter info for the email
-    const inviter = await UserModel.findById(req.user.id);
-    const inviterName = inviter
-      ? `${inviter.firstName} ${inviter.lastName}`
-      : "An admin";
-
-    const user = await UserModel.create({
-      firstName: body.firstName,
-      lastName: body.lastName,
-      email: body.email,
-      password: null, // they'll set it via the link
-      phone: body.phone ?? null,
-      role: body.role,
-      status: "pending",
-      isActive: false,
-      emailVerified: false,
-      authProvider: "local",
-      resetTokenHash: tokenHash, // reuse reset token fields for invite
-      resetTokenExpiresAt: new Date(
-        Date.now() + INVITE_TOKEN_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
-      ),
-    });
-
-    const inviteUrl = frontendUrl(`/set-password?token=${rawToken}`);
-    const template = inviteUserTemplate(
-      inviteUrl,
-      user.firstName,
-      user.role,
-      inviterName,
-    );
-    sendEmail({
-      to: user.email,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    }).catch((err) => console.error("Failed to send invite:", err));
-
-    return sendResponse(res, {
-      statusCode: 201,
-      message: `Invite sent to ${user.email}`,
-      data: { user: user.toSafeObject() },
-    });
-  },
-);
-
 // ─── Set Password (from invite or application approval) ─────────
 export const setPassword = asyncHandler(
   async (req: Request, res: Response) => {

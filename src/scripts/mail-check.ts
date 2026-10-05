@@ -112,8 +112,10 @@ async function main(): Promise<void> {
     console.log(`    ${message}`);
     console.log(
       `\nThe connection works, so this is almost certainly the sender domain.\n` +
-        `Verify "${domain}" with your provider — a status of "pending" or\n` +
-        `"partially_failed" still rejects every send.`,
+        `Check "${domain}" with your provider. On Resend, look at the per-record\n` +
+        `statuses rather than the overall one: a domain reads "partially_failed"\n` +
+        `when only the inbound "Receiving" MX fails, and that does not affect\n` +
+        `sending. DKIM and both SPF records are the ones that matter.`,
     );
     process.exit(1);
   }

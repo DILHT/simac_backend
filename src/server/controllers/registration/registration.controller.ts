@@ -223,8 +223,8 @@ const buildListFilter = (
   query: ListRegistrationsQueryDTO,
 ): Record<string, unknown> => {
   const filter: Record<string, unknown> = {};
-  if (query.event && Types.ObjectId.isValid(query.event)) {
-    filter.event = new Types.ObjectId(query.event);
+  if (query.eventId && Types.ObjectId.isValid(query.eventId)) {
+    filter.event = new Types.ObjectId(query.eventId);
   }
   if (query.status) filter.status = query.status;
   if (query.search) {

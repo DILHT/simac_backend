@@ -160,10 +160,35 @@ export const listAdminEvents = asyncHandler(
       EventModel.countDocuments(filter),
     ]);
 
+    // How many people are signed up, so the list answers it without opening
+    // every row. Counted only for the ids on this page, so the extra query
+    // stays bounded by `limit` rather than by the size of the collection.
+    // Cancelled registrations are excluded, matching the count that guards
+    // deleteEvent — the two must not disagree about what "registered" means.
+    const counts = await RegistrationModel.aggregate<{
+      _id: Types.ObjectId;
+      count: number;
+    }>([
+      {
+        $match: {
+          event: { $in: items.map((event) => event._id) },
+          status: { $in: [...ACTIVE_REGISTRATION_STATUSES] },
+        },
+      },
+      { $group: { _id: "$event", count: { $sum: 1 } } },
+    ]);
+    const countByEvent = new Map(
+      counts.map((row) => [String(row._id), row.count]),
+    );
+    const itemsWithCounts = items.map((event) => ({
+      ...event,
+      registrationCount: countByEvent.get(String(event._id)) ?? 0,
+    }));
+
     return sendResponse(res, {
       statusCode: 200,
       message: "Events fetched successfully",
-      data: items,
+      data: itemsWithCounts,
       meta: getPaginationMeta(total, page, limit),
     });
   },

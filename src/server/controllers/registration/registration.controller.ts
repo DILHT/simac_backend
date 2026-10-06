@@ -245,6 +245,10 @@ export const listRegistrations = asyncHandler(
 
     const [items, total] = await Promise.all([
       RegistrationModel.find(filter)
+        // Phone is select:false on the model. These list routes are staff-only
+        // behind REGISTRATION_READ, and the attendee list is useless for making
+        // contact without it. ipAddress stays hidden.
+        .select("+phone")
         .populate("event", "title slug startDate location")
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -275,6 +279,8 @@ export const listRegistrationsForEvent = asyncHandler(
 
     const [items, total] = await Promise.all([
       RegistrationModel.find(filter)
+        // Same staff-only opt-in as listRegistrations — see the note there.
+        .select("+phone")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)

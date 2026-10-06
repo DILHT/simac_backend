@@ -10,6 +10,7 @@ import { containsMatcher } from "@/server/utils/escapeRegex";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { param } from "@/server/utils/params";
 import { sendEmail } from "@/config/email";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   CreateEnquiryDTO,
   UpdateEnquiryDTO,
@@ -49,6 +50,17 @@ export const createEnquiry = asyncHandler(
     // Fire-and-forget admin notification — never blocks the response.
     // Notify all admins (or you could notify a fixed support inbox).
     void notifyAdminsOfEnquiry(enquiry.subject, enquiry.name, enquiry.email);
+
+    // In-app alongside the email: the inbox is not where this gets worked from.
+    await notify({
+      type: "ENQUIRY",
+      title: "New enquiry",
+      message: `${enquiry.name}: ${enquiry.subject}`,
+      link: "/admin/support/enquiries",
+      permission: "ENQUIRY_READ",
+      resource: "Enquiry",
+      resourceId: enquiry._id.toString(),
+    });
 
     return sendResponse(res, {
       statusCode: 201,

@@ -19,6 +19,7 @@ import {
 } from "@/server/utils/registration.utils";
 import { ACTIVE_REGISTRATION_STATUSES } from "@/types/registration.types";
 import { MANAGEMENT_ROLES } from "@/types/roles";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   CreateRegistrationDTO,
   UpdateRegistrationDTO,
@@ -108,6 +109,16 @@ export const createRegistration = asyncHandler(
       amount: snapshot.amount,
       currency: snapshot.currency,
       isFree: snapshot.paymentStatus === "n_a",
+    });
+
+    await notify({
+      type: "REGISTRATION",
+      title: `New registration for ${event.title}`,
+      message: `${body.name} registered.`,
+      link: `/admin/events/${String(event._id)}/registrations`,
+      permission: "REGISTRATION_READ",
+      resource: "Registration",
+      resourceId: String(registrationId),
     });
 
     return sendResponse(res, {

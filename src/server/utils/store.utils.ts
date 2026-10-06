@@ -11,6 +11,7 @@ import mongoose from "mongoose";
 import type { CreateOrderDTO } from "../validations/store";
 import { ApiError } from "./ApiError";
 import { logActivity } from "../controllers/user/activity-log.controller";
+import { notify } from "@/server/controllers/notification/notification.controller";
 
 export function getOrderNumber() {
   return `ORD-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -381,6 +382,17 @@ export async function placeOrder(input: CreateOrderDTO) {
       orderId: createdOrder._id.toString(),
       itemCount: input.items.length,
     },
+  });
+
+  await notify({
+    type: "ORDER",
+    title: `New order ${createdOrder.orderNumber}`,
+    message: `${input.customerName} placed an order of ${createdOrder.totalAmount}.`,
+    link: "/admin/store/orders",
+    severity: "success",
+    permission: "ORDER_READ",
+    resource: "Order",
+    resourceId: createdOrder._id.toString(),
   });
 
   await logActivity({

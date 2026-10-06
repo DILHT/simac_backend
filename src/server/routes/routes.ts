@@ -14,6 +14,7 @@ import eventRouter from "./event.routes";
 import registrationRouter from "./registration.routes";
 import galleryRouter from "./gallery.routes";
 import enquiryRouter from "./enquiry.routes";
+import notificationRouter from "./notification.routes";
 import settingsRouter from "./settings.routes";
 
 const router: Router = Router();
@@ -46,6 +47,7 @@ router.use("/events", eventRouter);
 router.use("/registrations", registrationRouter);
 router.use("/gallery", galleryRouter);
 router.use("/enquiries", enquiryRouter);
+router.use("/notifications", notificationRouter);
 router.use("/settings", settingsRouter);
 
 export default router;

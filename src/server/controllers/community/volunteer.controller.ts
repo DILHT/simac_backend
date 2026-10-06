@@ -9,6 +9,7 @@ import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
 import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeOptionalString } from "@/server/utils/string.utils";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   CreateVolunteerDTO,
   VolunteerListQueryDTO,
@@ -122,6 +123,16 @@ export const createVolunteer = asyncHandler(
     }
 
     const volunteer = await VolunteerModel.create(body);
+
+    await notify({
+      type: "VOLUNTEER",
+      title: "New volunteer application",
+      message: `${volunteer.fullName} offered to help (${volunteer.areaOfExpertise}).`,
+      link: "/admin/volunteers",
+      permission: "VOLUNTEER_READ",
+      resource: "Volunteer",
+      resourceId: volunteer._id.toString(),
+    });
 
     await logActivity({
       action: "CREATE_VOLUNTEER",

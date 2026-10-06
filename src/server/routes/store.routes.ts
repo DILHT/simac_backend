@@ -65,6 +65,7 @@ import {
   createOrder,
   getOrderById,
   getOrders,
+  getMyOrders,
   updateOrder,
   verifyOrderPayment,
 } from "../controllers/store/order.controller";
@@ -255,8 +256,10 @@ storeRouter.get(
 );
 // Public: the payment provider redirects the shopper back here by txRef.
 storeRouter.get("/orders/verify/:txRef", asyncHandler(verifyOrderPayment));
-// NOTE: orders carry no user reference (only customerEmail), so this cannot be
-// scoped to "my own order" yet. Staff-only until an ownership link exists.
+// A signed-in shopper's own orders, matched on their verified email. Must come
+// before "/orders/:id" or that route swallows "mine" as an id.
+storeRouter.get("/orders/mine", requireAuth, asyncHandler(getMyOrders));
+// Staff-only: every order, for anyone. A customer uses /orders/mine.
 storeRouter.get(
   "/orders/:id",
   ...requireStaff,

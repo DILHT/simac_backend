@@ -7,6 +7,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import { param } from "@/server/utils/params";
@@ -44,7 +45,7 @@ const applyCommonFilters = (
   query: ListEventsQueryDTO,
 ): void => {
   if (query.category) filter.category = query.category;
-  if (query.search) filter.$text = { $search: query.search };
+  applySearch(filter, query.search, ["title", "description", "location", "category"]);
 
   // Query strings are text: compare explicitly, never coerce truthiness.
   if (query.featured === "true") filter.featured = true;
@@ -160,10 +161,35 @@ export const listAdminEvents = asyncHandler(
       EventModel.countDocuments(filter),
     ]);
 
+    // How many people are signed up, so the list answers it without opening
+    // every row. Counted only for the ids on this page, so the extra query
+    // stays bounded by `limit` rather than by the size of the collection.
+    // Cancelled registrations are excluded, matching the count that guards
+    // deleteEvent — the two must not disagree about what "registered" means.
+    const counts = await RegistrationModel.aggregate<{
+      _id: Types.ObjectId;
+      count: number;
+    }>([
+      {
+        $match: {
+          event: { $in: items.map((event) => event._id) },
+          status: { $in: [...ACTIVE_REGISTRATION_STATUSES] },
+        },
+      },
+      { $group: { _id: "$event", count: { $sum: 1 } } },
+    ]);
+    const countByEvent = new Map(
+      counts.map((row) => [String(row._id), row.count]),
+    );
+    const itemsWithCounts = items.map((event) => ({
+      ...event,
+      registrationCount: countByEvent.get(String(event._id)) ?? 0,
+    }));
+
     return sendResponse(res, {
       statusCode: 200,
       message: "Events fetched successfully",
-      data: items,
+      data: itemsWithCounts,
       meta: getPaginationMeta(total, page, limit),
     });
   },

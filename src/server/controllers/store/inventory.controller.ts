@@ -3,7 +3,9 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { InventoryModel } from "@/server/models/store/inventory.model";
+import { ProductModel } from "@/server/models/store/product.model";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { buildSearchFilter } from "@/server/utils/searchFilter";
 import {
   getInventoryStatus,
   syncProductStockQty,
@@ -15,14 +17,28 @@ import { sanitizeMetadata } from "@/server/utils/string.utils";
 export const getInventory = asyncHandler(
   async (req: Request, res: Response) => {
     const { page, limit, skip } = getPagination(req.query);
+    const { search } = req.query as { search?: string };
+
+    // An inventory row holds only a product reference, so "search by product
+    // name" has to resolve the products first and match on their ids. Done in
+    // two steps rather than an aggregation pipeline: the admin list is small,
+    // and this keeps populate() and the existing shape intact.
+    const filter: Record<string, unknown> = {};
+    const productMatch = buildSearchFilter(search, ["name", "sku"]);
+    if (productMatch) {
+      const productIds = await ProductModel.find(productMatch)
+        .select("_id")
+        .lean();
+      filter.product = { $in: productIds.map((p) => p._id) };
+    }
 
     const [inventory, total] = await Promise.all([
-      InventoryModel.find()
+      InventoryModel.find(filter)
         .populate("product")
         .sort({ createdAt: -1, _id: -1 })
         .skip(skip)
         .limit(limit),
-      InventoryModel.countDocuments(),
+      InventoryModel.countDocuments(filter),
     ]);
 
     sendResponse(res, {

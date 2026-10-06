@@ -10,15 +10,31 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { logActivity } from "./activity-log.controller";
 import { uploadToCloudinary } from "@/server/utils/cloudinary";
+import { createInviteToken, sendInviteEmail } from "@/server/utils/invite.utils";
 
 export const getUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
+  // Sent by the admin table all along, and read by nothing until now.
+  const { search, status, role } = req.query as {
+    search?: string;
+    status?: string;
+    role?: string;
+  };
+
+  const filter: Record<string, unknown> = {};
+  if (status) filter.status = status;
+  if (role) filter.role = role;
+  applySearch(filter, search, ["firstName", "lastName", "email"]);
 
   const [users, total] = await Promise.all([
-    UserModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
-    UserModel.countDocuments(),
+    UserModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit),
+    UserModel.countDocuments(filter),
   ]);
 
   sendResponse(res, {
@@ -83,19 +99,46 @@ export const createUser = asyncHandler(
       }
     }
 
-    const user = await UserModel.create({ ...body, avatar });
+    // Adding a user issues an invite: the account starts with no password and
+    // the person sets one from an emailed link. Without this the row exists but
+    // nobody can ever sign in to it, and no one is told the account was made.
+    const { rawToken, tokenHash, expiresAt } = createInviteToken();
+
+    const user = await UserModel.create({
+      ...body,
+      avatar,
+      password: null,
+      status: "pending",
+      isActive: false,
+      emailVerified: false,
+      authProvider: "local",
+      resetTokenHash: tokenHash,
+      resetTokenExpiresAt: expiresAt,
+    });
+
+    const inviter = await UserModel.findById(getAuthUser(req).id);
+
+    sendInviteEmail({
+      email: user.email,
+      firstName: user.firstName,
+      role: user.role,
+      inviterName: inviter
+        ? `${inviter.firstName} ${inviter.lastName}`
+        : "An admin",
+      rawToken,
+    });
 
     await logActivity({
       action: "CREATE",
       resource: "USER",
       resourceId: user._id.toString(),
-      description: `User ${user.firstName} ${user.lastName} (${user.email}) created`,
+      description: `User ${user.firstName} ${user.lastName} (${user.email}) invited`,
       req,
     });
 
     sendResponse(res, {
       statusCode: 201,
-      message: "User created successfully",
+      message: `User created. An invite has been sent to ${user.email}.`,
       data: user.toSafeObject(),
     });
   },

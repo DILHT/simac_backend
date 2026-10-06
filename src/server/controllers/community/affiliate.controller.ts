@@ -4,6 +4,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { logActivity } from "@/server/controllers/user/activity-log.controller";
 import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import type {
@@ -53,13 +54,26 @@ export const createAffiliate = asyncHandler(
 export const getAffiliates = asyncHandler(
   async (req: Request, res: Response) => {
     const { page, limit, skip } = getPagination(req.query);
+    const { search, status } = req.query as {
+      search?: string;
+      status?: string;
+    };
+
+    // Archived affiliates stay hidden unless asked for by name.
+    const filter: Record<string, unknown> = status
+      ? { status }
+      : { status: { $ne: "archived" } };
+    applySearch(filter, search, [
+      "name",
+      "type",
+      "email",
+      "website",
+      "tags",
+    ]);
 
     const [affiliates, total] = await Promise.all([
-      AffiliateModel.find({ status: { $ne: "archived" } })
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit),
-      AffiliateModel.countDocuments({ status: { $ne: "archived" } }),
+      AffiliateModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      AffiliateModel.countDocuments(filter),
     ]);
 
     sendResponse(res, {

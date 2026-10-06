@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { UserModel } from "@/server/models/user";
+import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -32,21 +33,20 @@ import type {
   VerifyOtpDTO,
   ForgotPasswordDTO,
   ResetPasswordDTO,
-  InviteUserDTO,
   SetPasswordDTO,
   VerifyLoginOtpDTO,
 } from "@/server/validations/auth";
 import { generateOtp, hashOtp,verifyOtp as verifyOtpHash, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_SECONDS, otpExpiryDate } from "@/server/utils/otp";
-import { frontendUrl, inviteUserTemplate, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
+import { frontendUrl, loginOtpTemplate, otpVerificationTemplate, passwordResetTemplate } from "@/server/utils/email-templates";
 import { sendEmail } from "@/config/email";
 import { env } from "@/config/env";
 import { ROLES } from "@/types/roles";
+import { permissionsFor } from "@/types/permissions";
 
 // ─── Tunables ─────────────────────────────────────────────────────
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
 const RESET_TOKEN_EXPIRY_MINUTES = 30;
-const INVITE_TOKEN_EXPIRY_DAYS = 7;
 
 // ─── Register ─────────────────────────────────────────────────────
 /**
@@ -443,7 +443,73 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: 200,
     message: "Current user fetched",
-    data: { user: user.toSafeObject() },
+    // `permissions` ships with the session so the admin UI can hide what the
+    // user cannot do. It is derived from the role on every request, so it
+    // cannot drift from what requirePermission() enforces.
+    data: {
+      user: { ...user.toSafeObject(), permissions: permissionsFor(user.role) },
+    },
+  });
+});
+
+/**
+ * PATCH /api/v1/auth/me — the signed-in user edits their own profile.
+ *
+ * Separate from PATCH /user-management/users/:id, which is admin-only behind
+ * USER_UPDATE: without this a customer had no way to change their own name,
+ * phone or picture, and an admin could only do it by editing themselves as a
+ * record in the Users table.
+ *
+ * SECURITY: the id comes from the session, never the request, and only these
+ * four fields are read. role, status and isActive are deliberately absent —
+ * self-service must not be a privilege-escalation path. Email is absent too:
+ * changing it would detach the account from its verified address, and order
+ * history is matched on exactly that.
+ */
+export const updateMe = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw new ApiError(401, "Authentication required");
+
+  const body = req.body as {
+    firstName?: string;
+    lastName?: string;
+    phone?: string | null;
+    avatar?: string;
+  };
+
+  const updateBody: Record<string, unknown> = {};
+  if (body.firstName !== undefined) updateBody.firstName = body.firstName;
+  if (body.lastName !== undefined) updateBody.lastName = body.lastName;
+  if (body.phone !== undefined) updateBody.phone = body.phone;
+  if (body.avatar !== undefined) updateBody.avatar = body.avatar;
+
+  if (req.file) {
+    const result = await uploadToCloudinary(req.file.buffer, {
+      folder: "simac/users",
+      public_id: `avatar_${req.user.id}`,
+      overwrite: true,
+      invalidate: true,
+      resource_type: "image",
+      transformation: [
+        { width: 400, height: 400, crop: "fill", gravity: "face" },
+      ],
+    });
+    updateBody.avatar = result.secure_url;
+  }
+
+  const user = await UserModel.findByIdAndUpdate(
+    req.user.id,
+    { $set: updateBody },
+    { new: true, runValidators: true },
+  );
+  if (!user) throw new ApiError(404, "User not found");
+
+  return sendResponse(res, {
+    statusCode: 200,
+    message: "Profile updated",
+    // Same shape as GET /me so the client can refresh its session from this.
+    data: {
+      user: { ...user.toSafeObject(), permissions: permissionsFor(user.role) },
+    },
   });
 });
 
@@ -664,70 +730,6 @@ export const resetPassword = asyncHandler(
 
 
 // ─── Admin Invite User ───────────────────────────────────────────
-export const inviteUser = asyncHandler(
-  async (req: Request, res: Response) => {
-    const body = req.body as InviteUserDTO;
-
-    if (!req.user) {
-      throw new ApiError(401, "Authentication required");
-    }
-
-    const existing = await UserModel.findOne({ email: body.email });
-    if (existing) {
-      throw new ApiError(409, "An account with this email already exists");
-    }
-
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = crypto
-      .createHash("sha256")
-      .update(rawToken)
-      .digest("hex");
-
-    // Inviter info for the email
-    const inviter = await UserModel.findById(req.user.id);
-    const inviterName = inviter
-      ? `${inviter.firstName} ${inviter.lastName}`
-      : "An admin";
-
-    const user = await UserModel.create({
-      firstName: body.firstName,
-      lastName: body.lastName,
-      email: body.email,
-      password: null, // they'll set it via the link
-      phone: body.phone ?? null,
-      role: body.role,
-      status: "pending",
-      isActive: false,
-      emailVerified: false,
-      authProvider: "local",
-      resetTokenHash: tokenHash, // reuse reset token fields for invite
-      resetTokenExpiresAt: new Date(
-        Date.now() + INVITE_TOKEN_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
-      ),
-    });
-
-    const inviteUrl = frontendUrl(`/set-password?token=${rawToken}`);
-    const template = inviteUserTemplate(
-      inviteUrl,
-      user.firstName,
-      user.role,
-      inviterName,
-    );
-    sendEmail({
-      to: user.email,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    }).catch((err) => console.error("Failed to send invite:", err));
-
-    return sendResponse(res, {
-      statusCode: 201,
-      message: `Invite sent to ${user.email}`,
-      data: { user: user.toSafeObject() },
-    });
-  },
-);
-
 // ─── Set Password (from invite or application approval) ─────────
 export const setPassword = asyncHandler(
   async (req: Request, res: Response) => {

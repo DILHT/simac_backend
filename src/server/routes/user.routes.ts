@@ -2,13 +2,11 @@ import { Router } from "express";
 
 import {
   activityLogQuerySchema,
-  createActivityLogSchema,
   createUserSchema,
   updateUserSchema,
   updateUserRoleSchema,
 } from "../validations/user";
 import {
-  createActivityLog,
   getActivityLogById,
   getActivityLogs,
   getActivityLogsByUser,
@@ -59,13 +57,9 @@ userRouter.get(
   validateRequest(idSchema),
   asyncHandler(getActivityLogById),
 );
-userRouter.post(
-  "/activity-logs",
-  ...requireAdmin,
-  requirePermission(P.ACTIVITY_LOG_CREATE),
-  validateRequest(createActivityLogSchema),
-  asyncHandler(createActivityLog),
-);
+// No write endpoint by design: activity logs are written by logActivity() as
+// operations happen. An HTTP creator would let a caller forge entries with any
+// actor and action, which makes the audit trail worthless as evidence.
 
 // Users
 userRouter.get(

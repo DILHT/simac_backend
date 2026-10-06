@@ -5,6 +5,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import {
@@ -49,7 +50,7 @@ export const listPublicBlogs = asyncHandler(
 
     const filter: Record<string, unknown> = { status: "published" };
     if (query.tag) filter.tags = query.tag;
-    if (query.search) filter.$text = { $search: query.search };
+    applySearch(filter, query.search, ["title", "content", "tags"]);
 
     const sortBy = query.sortBy ?? "publishedAt";
     const sortOrder = query.sortOrder === "asc" ? 1 : -1;
@@ -102,7 +103,7 @@ export const listAdminBlogs = asyncHandler(
     const filter: Record<string, unknown> = {};
     if (query.status) filter.status = query.status;
     if (query.tag) filter.tags = query.tag;
-    if (query.search) filter.$text = { $search: query.search };
+    applySearch(filter, query.search, ["title", "content", "tags"]);
 
     const sortBy = query.sortBy ?? "createdAt";
     const sortOrder = query.sortOrder === "asc" ? 1 : -1;

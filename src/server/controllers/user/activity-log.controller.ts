@@ -33,17 +33,6 @@ const resolveActorName = async (actorId: string | null): Promise<string | null> 
   }
 };
 
-export const createActivityLog = asyncHandler(async (req, res) => {
-  const body = req.body as CreateActivityLogDTO;
-  const log = await ActivityLogModel.create(body);
-
-  sendResponse(res, {
-    statusCode: 201,
-    message: "Activity log created successfully",
-    data: log,
-  });
-});
-
 export const logActivity = async (input: LogActivityInput) => {
   try {
     const {

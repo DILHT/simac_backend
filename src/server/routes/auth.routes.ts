@@ -8,7 +8,6 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   setPasswordSchema,
-  inviteUserSchema,
   verifyLoginOtpSchema,
 } from "@/server/validations/auth";
 import {
@@ -16,22 +15,18 @@ import {
   login,
   logout,
   getMe,
+  updateMe,
   refresh,
   verifyOtpHandler,
   resendOtp,
   forgotPassword,
   resetPassword,
   setPassword,
-  inviteUser,
   googleCallback,
   verifyLoginOtpHandler,
 } from "@/server/controllers/auth/auth.controller";
-import {
-  requireAuth,
-  requireAdmin,
-  requirePermission,
-} from "../middleware/auth.middleware";
-import { PERMISSIONS as P } from "@/types/permissions";
+import { uploadSingle } from "@/server/middleware/upload";
+import { requireAuth } from "../middleware/auth.middleware";
 import {
   loginLimiter,
   registerLimiter,
@@ -92,14 +87,8 @@ authRouter.post(
   setPassword,
 );
 
-// Admin only
-authRouter.post(
-  "/admin/invite",
-  ...requireAdmin,
-  requirePermission(P.USER_CREATE),
-  validateRequest(inviteUserSchema),
-  inviteUser,
-);
+// Adding a user (which issues the invite email) lives with the rest of user
+// administration: POST /user-management/users.
 
 // Google OAuth — start
 authRouter.get("/google",passport.authenticate("google", {scope: ["profile", "email"],session: false,}),);
@@ -109,6 +98,9 @@ authRouter.get("/google/callback",passport.authenticate("google", {session: fals
 //Authenticated
 authRouter.post("/logout", requireAuth, logout);
 authRouter.get("/me", requireAuth, getMe);
+// Self-service profile. Auth only — no admin permission, because this edits
+// the caller's own record and nothing else.
+authRouter.patch("/me", requireAuth, uploadSingle("avatar"), updateMe);
 
 
 export default authRouter;

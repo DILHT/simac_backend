@@ -19,6 +19,7 @@ import {
 } from "@/server/utils/registration.utils";
 import { ACTIVE_REGISTRATION_STATUSES } from "@/types/registration.types";
 import { MANAGEMENT_ROLES } from "@/types/roles";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   CreateRegistrationDTO,
   UpdateRegistrationDTO,
@@ -108,6 +109,16 @@ export const createRegistration = asyncHandler(
       amount: snapshot.amount,
       currency: snapshot.currency,
       isFree: snapshot.paymentStatus === "n_a",
+    });
+
+    await notify({
+      type: "REGISTRATION",
+      title: `New registration for ${event.title}`,
+      message: `${body.name} registered.`,
+      link: `/admin/events/${String(event._id)}/registrations`,
+      permission: "REGISTRATION_READ",
+      resource: "Registration",
+      resourceId: String(registrationId),
     });
 
     return sendResponse(res, {
@@ -223,8 +234,8 @@ const buildListFilter = (
   query: ListRegistrationsQueryDTO,
 ): Record<string, unknown> => {
   const filter: Record<string, unknown> = {};
-  if (query.event && Types.ObjectId.isValid(query.event)) {
-    filter.event = new Types.ObjectId(query.event);
+  if (query.eventId && Types.ObjectId.isValid(query.eventId)) {
+    filter.event = new Types.ObjectId(query.eventId);
   }
   if (query.status) filter.status = query.status;
   if (query.search) {
@@ -245,6 +256,10 @@ export const listRegistrations = asyncHandler(
 
     const [items, total] = await Promise.all([
       RegistrationModel.find(filter)
+        // Phone is select:false on the model. These list routes are staff-only
+        // behind REGISTRATION_READ, and the attendee list is useless for making
+        // contact without it. ipAddress stays hidden.
+        .select("+phone")
         .populate("event", "title slug startDate location")
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -275,6 +290,8 @@ export const listRegistrationsForEvent = asyncHandler(
 
     const [items, total] = await Promise.all([
       RegistrationModel.find(filter)
+        // Same staff-only opt-in as listRegistrations — see the note there.
+        .select("+phone")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)

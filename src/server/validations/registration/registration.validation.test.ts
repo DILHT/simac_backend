@@ -143,14 +143,14 @@ describe("listRegistrationsQuerySchema", () => {
   it("accepts filters", () => {
     expect(
       listRegistrationsQuerySchema.safeParse({
-        query: { event: EVENT_ID, status: "pending", search: "banda" },
+        query: { eventId: EVENT_ID, status: "pending", search: "banda" },
       }).success,
     ).toBe(true);
   });
 
   it("rejects a malformed event filter", () => {
     expect(
-      listRegistrationsQuerySchema.safeParse({ query: { event: "nope" } })
+      listRegistrationsQuerySchema.safeParse({ query: { eventId: "nope" } })
         .success,
     ).toBe(false);
   });

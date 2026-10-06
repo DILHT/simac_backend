@@ -11,6 +11,7 @@ import { getRequiredActorId } from "@/server/utils/request.utils";
 import { normalizeOptionalString } from "@/server/utils/string.utils";
 import { generateInKindReference } from "@/server/utils/community.utils";
 import type { InKindDonationStatus } from "@/types/enums";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   CreateInKindDonationDTO,
   InKindDonationListQueryDTO,
@@ -46,6 +47,16 @@ export const createInKindDonation = asyncHandler(
       ...body,
       reference: generateInKindReference(),
       status: "pending",
+    });
+
+    await notify({
+      type: "IN_KIND",
+      title: "New goods donation offer",
+      message: `${offer.fullName} offered goods (${offer.reference}).`,
+      link: "/admin/donations/in-kind",
+      permission: "IN_KIND_READ",
+      resource: "InKindDonation",
+      resourceId: offer._id.toString(),
     });
 
     await logActivity({

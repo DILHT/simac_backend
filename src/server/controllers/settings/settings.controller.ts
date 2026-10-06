@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { invalidateMaintenanceCache } from "@/server/middleware/maintenance.middleware";
 import { SettingsModel } from "@/server/models/settings";
 import type { HydratedDocument } from "mongoose";
 import type { Settings } from "@/server/models/settings";
@@ -95,8 +96,12 @@ export const updateSettings = asyncHandler(
       settings.contactPhone = body.contactPhone;
     if (body.address !== undefined) settings.address = body.address;
     if (body.aboutShort !== undefined) settings.aboutShort = body.aboutShort;
-    if (body.maintenanceMode !== undefined)
+    if (body.maintenanceMode !== undefined) {
       settings.maintenanceMode = body.maintenanceMode;
+      // The guard caches the flag; drop it so the change takes effect now
+      // rather than up to its TTL later.
+      invalidateMaintenanceCache();
+    }
 
     if (body.socialLinks !== undefined) {
       const links = body.socialLinks;

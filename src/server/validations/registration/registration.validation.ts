@@ -54,7 +54,10 @@ export const listRegistrationsQuerySchema = z.object({
   query: z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
-    event: objectIdField.optional(),
+    // Named to match createRegistrationSchema. They disagreed before, and the
+    // admin UI sent the create name to the list endpoint — zod stripped it, so
+    // every event's registrations came back as if they were one event's.
+    eventId: objectIdField.optional(),
     status: z.enum(REGISTRATION_STATUSES).optional(),
     search: z.string().trim().optional(),
   }),

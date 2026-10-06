@@ -5,6 +5,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import { param } from "@/server/utils/params";
@@ -51,7 +52,7 @@ export const listPublicNews = asyncHandler(
 
     const filter: Record<string, unknown> = { status: "published" };
     if (query.category) filter.category = query.category;
-    if (query.search) filter.$text = { $search: query.search };
+    applySearch(filter, query.search, ["title", "content", "category"]);
 
     const sortBy = query.sortBy ?? "publishedAt";
     const sortOrder = query.sortOrder === "asc" ? 1 : -1;
@@ -104,7 +105,7 @@ export const listAdminNews = asyncHandler(
     const filter: Record<string, unknown> = {};
     if (query.status) filter.status = query.status;
     if (query.category) filter.category = query.category;
-    if (query.search) filter.$text = { $search: query.search };
+    applySearch(filter, query.search, ["title", "content", "category"]);
 
     const sortBy = query.sortBy ?? "createdAt";
     const sortOrder = query.sortOrder === "asc" ? 1 : -1;

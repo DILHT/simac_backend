@@ -31,7 +31,12 @@ const envSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
 
-  FRONTEND_URL: z.url(),
+  // Trailing slash stripped: Origin headers carry none, and this is
+  // concatenated with paths for redirects and email links.
+  FRONTEND_URL: z.url().transform((u) => u.replace(/\/+$/, "")),
+
+  /** Extra CORS origins, comma-separated. FRONTEND_URL is always allowed. */
+  CORS_ORIGINS: optional(z.string()),
 
   // COOKIE_DOMAIN removed: it was never read, and the frontend/backend are
   // separate origins using sameSite=none, which needs no Domain attribute.
@@ -50,11 +55,32 @@ const envSchema = z.object({
    */
   API_DOCS_ENABLED: z.enum(["true", "false"]).default("true"),
 
-  EMAIL_FROM_NAME: z.string().default("SIMAC"),
+  /**
+   * SMTP transport. Optional as a group — with no SMTP_PASSWORD, email.ts logs
+   * messages to the console instead of sending, so the app still boots and OTP
+   * or reset flows stay testable locally.
+   *
+   * For Resend: host smtp.resend.com, port 465, and the username is the literal
+   * string "resend" — NOT an email address. The password is the API key.
+   */
+  SMTP_HOST: z.string().default("smtp.resend.com"),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_USER: z.string().default("resend"),
+  SMTP_PASSWORD: optional(z.string().min(1)),
 
-  // Optional: email.ts logs to the console when unset, so the app still boots.
-  GMAIL_USER: optional(z.string().email()),
-  GMAIL_APP_PASSWORD: optional(z.string().min(1)),
+  /**
+   * Sender, as a full address with an optional display name:
+   *   SIMAC <no-reply@example.com>
+   *
+   * A bare domain is the usual mistake and the provider rejects it with an
+   * unhelpful 422, so require something containing an @ up front. The domain
+   * must also be verified with the provider — "added" is not "verified".
+   */
+  EMAIL_FROM: optional(
+    z
+      .string()
+      .refine((v) => /@/.test(v), "EMAIL_FROM must be an address, not a bare domain"),
+  ),
 
   GOOGLE_CLIENT_ID: optional(z.string()),
   GOOGLE_CLIENT_SECRET: optional(z.string()),

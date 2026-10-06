@@ -10,6 +10,7 @@ import yaml from "js-yaml";
 import swaggerUi from "swagger-ui-express";
 import { env, isProd } from "../config/env";
 import { errorHandler, notFound } from "./middleware/error";
+import { maintenanceGuard } from "@/server/middleware/maintenance.middleware";
 import router from "./routes/routes";
 import { passport } from "@/config/passport";
 
@@ -29,11 +30,41 @@ if (env.TRUST_PROXY_HOPS > 0) {
 
 //security & parsing
 app.use(helmet());
-// With credentials:true, allowing localhost in prod would let any developer's
-// page make credentialed calls against live data.
-const allowedOrigins = isProd
-  ? [env.FRONTEND_URL]
-  : [env.FRONTEND_URL, "http://localhost:3000", "http://localhost:5173"];
+
+// Normalised to scheme://host[:port] — an Origin header carries no path or
+// trailing slash, so "https://app.example.com/" would match nothing.
+// localhost is dev-only: with credentials:true it would otherwise let any
+// developer's page call live data.
+const normalizeOrigin = (value: string): string | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    console.warn(`⚠️  Ignoring malformed CORS origin: ${trimmed}`);
+    return null;
+  }
+};
+
+const allowedOrigins = [
+  ...new Set(
+    [
+      env.FRONTEND_URL,
+      ...(env.CORS_ORIGINS?.split(",") ?? []),
+      ...(isProd
+        ? []
+        : [
+            "http://localhost:3000",
+            "http://localhost:5173",
+            "http://localhost:3032",
+          ]),
+    ]
+      .map(normalizeOrigin)
+      .filter((o): o is string => o !== null),
+  ),
+];
+
+console.log(`🔓 CORS origins: ${allowedOrigins.join(", ")}`);
 
 app.use(
   cors({
@@ -87,6 +118,8 @@ if (env.API_DOCS_ENABLED === "true") {
   }
 }
 
+// Before the routes: refuses public writes while maintenance mode is on.
+app.use("/api/v1", maintenanceGuard);
 app.use("/api/v1", router);
 
 //404 handler (MUST be last)

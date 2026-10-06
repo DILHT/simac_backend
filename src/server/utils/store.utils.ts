@@ -238,6 +238,9 @@ export async function placeOrder(input: CreateOrderDTO) {
 
   const session = await mongoose.startSession();
   let createdOrder: InstanceType<typeof OrderModel> | undefined;
+  // Collected inside the transaction, alerted on only after it commits — a
+  // rolled-back order must not leave a low-stock warning behind.
+  const stockAlerts: { name: string; quantity: number; status: string }[] = [];
 
   try {
     await session.withTransaction(async () => {
@@ -284,6 +287,14 @@ export async function placeOrder(input: CreateOrderDTO) {
           updatedInventory.quantity,
           session,
         );
+
+        if (nextStatus !== "in_stock") {
+          stockAlerts.push({
+            name: product.name,
+            quantity: updatedInventory.quantity,
+            status: nextStatus,
+          });
+        }
 
         const categoryIds = (product.categories ?? []).map((cat) =>
           cat.toString(),
@@ -383,6 +394,21 @@ export async function placeOrder(input: CreateOrderDTO) {
       itemCount: input.items.length,
     },
   });
+
+  for (const alert of stockAlerts) {
+    await notify({
+      type: "STOCK",
+      title:
+        alert.status === "out_of_stock"
+          ? `${alert.name} is out of stock`
+          : `${alert.name} is running low`,
+      message: `${alert.quantity} left after order ${createdOrder.orderNumber}.`,
+      link: "/admin/store/inventory",
+      severity: alert.status === "out_of_stock" ? "critical" : "warning",
+      permission: "INVENTORY_READ",
+      resource: "Inventory",
+    });
+  }
 
   await notify({
     type: "ORDER",

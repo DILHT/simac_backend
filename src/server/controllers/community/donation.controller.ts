@@ -16,6 +16,7 @@ import type {
 } from "@/server/validations/community/donation.validation";
 import { generateTxRef, splitFullName } from "@/server/utils/community.utils";
 import { sanitizeMetadata } from "@/server/utils/string.utils";
+import { notify } from "@/server/controllers/notification/notification.controller";
 import type {
   IPayChanguCheckoutResponse,
   IPayChanguVerificationResponse,
@@ -245,6 +246,21 @@ async function reconcileDonationByTxRef(
 
   if (!updated) {
     return (await DonationModel.findById(donation._id)) ?? donation;
+  }
+
+  // Only on a confirmed payment. An initiated-then-abandoned checkout is not
+  // news, and alerting on every attempt would make the bell meaningless.
+  if (newStatus === "confirmed") {
+    await notify({
+      type: "DONATION",
+      title: "Donation received",
+      message: `${updated.fullName} donated ${updated.amount} ${updated.currency}.`,
+      link: "/admin/donations",
+      severity: "success",
+      permission: "DONATION_READ",
+      resource: "Donation",
+      resourceId: updated._id.toString(),
+    });
   }
 
   await logActivity({

@@ -21,6 +21,7 @@ import type {
   UpdateApplicationStatusDTO,
 } from "@/server/validations/application";
 import type { ApplicationProgramType } from "@/types/application.types";
+import { notify } from "@/server/controllers/notification/notification.controller";
 
 function buildApplicationFilter(
   query: ApplicationListQueryDTO,
@@ -160,6 +161,16 @@ export const createMusicApplication = asyncHandler(
       motivation: body.motivation,
     });
 
+    await notify({
+      type: "APPLICATION",
+      title: "New programme application",
+      message: `${application.firstName} ${application.lastName} applied (${application.programType}).`,
+      link: "/admin/applications",
+      permission: "APPLICATION_READ",
+      resource: "Application",
+      resourceId: application._id.toString(),
+    });
+
     await logActivity({
       action: "CREATE_APPLICATION",
       resource: "Application",
@@ -212,6 +223,16 @@ export const createArtsCultureApplication = asyncHandler(
       coursePreference: body.coursePreference,
       primaryInterest: body.primaryInterest,
       experience: normalizeOptionalString(body.experience) ?? null,
+    });
+
+    await notify({
+      type: "APPLICATION",
+      title: "New programme application",
+      message: `${application.firstName} ${application.lastName} applied (${application.programType}).`,
+      link: "/admin/applications",
+      permission: "APPLICATION_READ",
+      resource: "Application",
+      resourceId: application._id.toString(),
     });
 
     await logActivity({

@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { UserModel } from "@/server/models/user";
+import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
@@ -445,6 +446,67 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
     // `permissions` ships with the session so the admin UI can hide what the
     // user cannot do. It is derived from the role on every request, so it
     // cannot drift from what requirePermission() enforces.
+    data: {
+      user: { ...user.toSafeObject(), permissions: permissionsFor(user.role) },
+    },
+  });
+});
+
+/**
+ * PATCH /api/v1/auth/me — the signed-in user edits their own profile.
+ *
+ * Separate from PATCH /user-management/users/:id, which is admin-only behind
+ * USER_UPDATE: without this a customer had no way to change their own name,
+ * phone or picture, and an admin could only do it by editing themselves as a
+ * record in the Users table.
+ *
+ * SECURITY: the id comes from the session, never the request, and only these
+ * four fields are read. role, status and isActive are deliberately absent —
+ * self-service must not be a privilege-escalation path. Email is absent too:
+ * changing it would detach the account from its verified address, and order
+ * history is matched on exactly that.
+ */
+export const updateMe = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) throw new ApiError(401, "Authentication required");
+
+  const body = req.body as {
+    firstName?: string;
+    lastName?: string;
+    phone?: string | null;
+    avatar?: string;
+  };
+
+  const updateBody: Record<string, unknown> = {};
+  if (body.firstName !== undefined) updateBody.firstName = body.firstName;
+  if (body.lastName !== undefined) updateBody.lastName = body.lastName;
+  if (body.phone !== undefined) updateBody.phone = body.phone;
+  if (body.avatar !== undefined) updateBody.avatar = body.avatar;
+
+  if (req.file) {
+    const result = await uploadToCloudinary(req.file.buffer, {
+      folder: "simac/users",
+      public_id: `avatar_${req.user.id}`,
+      overwrite: true,
+      invalidate: true,
+      resource_type: "image",
+      transformation: [
+        { width: 400, height: 400, crop: "fill", gravity: "face" },
+      ],
+    });
+    updateBody.avatar = result.secure_url;
+  }
+
+  const user = await UserModel.findByIdAndUpdate(
+    req.user.id,
+    { $set: updateBody },
+    { new: true, runValidators: true },
+  );
+  if (!user) throw new ApiError(404, "User not found");
+
+  return sendResponse(res, {
+    statusCode: 200,
+    message: "Profile updated",
+    // Same shape as GET /me so the client can refresh its session from this.
     data: {
       user: { ...user.toSafeObject(), permissions: permissionsFor(user.role) },
     },

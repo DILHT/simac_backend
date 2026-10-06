@@ -10,6 +10,7 @@ import yaml from "js-yaml";
 import swaggerUi from "swagger-ui-express";
 import { env, isProd } from "../config/env";
 import { errorHandler, notFound } from "./middleware/error";
+import { maintenanceGuard } from "@/server/middleware/maintenance.middleware";
 import router from "./routes/routes";
 import { passport } from "@/config/passport";
 
@@ -117,6 +118,8 @@ if (env.API_DOCS_ENABLED === "true") {
   }
 }
 
+// Before the routes: refuses public writes while maintenance mode is on.
+app.use("/api/v1", maintenanceGuard);
 app.use("/api/v1", router);
 
 //404 handler (MUST be last)

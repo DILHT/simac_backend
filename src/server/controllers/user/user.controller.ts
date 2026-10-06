@@ -10,16 +10,31 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { asyncHandler } from "@/server/utils/asyncHandler";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { logActivity } from "./activity-log.controller";
 import { uploadToCloudinary } from "@/server/utils/cloudinary";
 import { createInviteToken, sendInviteEmail } from "@/server/utils/invite.utils";
 
 export const getUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
+  // Sent by the admin table all along, and read by nothing until now.
+  const { search, status, role } = req.query as {
+    search?: string;
+    status?: string;
+    role?: string;
+  };
+
+  const filter: Record<string, unknown> = {};
+  if (status) filter.status = status;
+  if (role) filter.role = role;
+  applySearch(filter, search, ["firstName", "lastName", "email"]);
 
   const [users, total] = await Promise.all([
-    UserModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
-    UserModel.countDocuments(),
+    UserModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit),
+    UserModel.countDocuments(filter),
   ]);
 
   sendResponse(res, {

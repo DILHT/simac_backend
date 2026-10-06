@@ -7,6 +7,7 @@ import { asyncHandler } from "@/server/utils/asyncHandler";
 import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { generateUniqueSlug } from "@/server/utils/slugify";
 import { sanitizeHtml } from "@/server/utils/sanitizeHtml";
 import { param } from "@/server/utils/params";
@@ -44,7 +45,7 @@ const applyCommonFilters = (
   query: ListEventsQueryDTO,
 ): void => {
   if (query.category) filter.category = query.category;
-  if (query.search) filter.$text = { $search: query.search };
+  applySearch(filter, query.search, ["title", "description", "location", "category"]);
 
   // Query strings are text: compare explicitly, never coerce truthiness.
   if (query.featured === "true") filter.featured = true;

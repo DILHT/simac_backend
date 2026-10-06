@@ -6,6 +6,7 @@ import { ApiError } from "@/server/utils/ApiError";
 import { sendResponse } from "@/server/utils/ApiResponse";
 import { InventoryModel, OrderModel } from "@/server/models/store";
 import { getPagination, getPaginationMeta } from "@/server/utils/pagination";
+import { applySearch } from "@/server/utils/searchFilter";
 import { logActivity } from "../user/activity-log.controller";
 import {
   getInventoryStatus,
@@ -91,10 +92,30 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
 
 export const getOrders = asyncHandler(async (req: Request, res: Response) => {
   const { page, limit, skip } = getPagination(req.query);
+  // The admin table has sent these three since it was built; nothing read
+  // them, so every filter and the search box silently returned the full list.
+  const { search, orderStatus, paymentStatus } = req.query as {
+    search?: string;
+    orderStatus?: string;
+    paymentStatus?: string;
+  };
+
+  const filter: Record<string, unknown> = {};
+  if (orderStatus) filter.orderStatus = orderStatus;
+  if (paymentStatus) filter.paymentStatus = paymentStatus;
+  applySearch(filter, search, [
+    "orderNumber",
+    "customerName",
+    "customerEmail",
+    "customerPhone",
+  ]);
 
   const [orders, total] = await Promise.all([
-    OrderModel.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit),
-    OrderModel.countDocuments(),
+    OrderModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit),
+    OrderModel.countDocuments(filter),
   ]);
 
   sendResponse(res, {

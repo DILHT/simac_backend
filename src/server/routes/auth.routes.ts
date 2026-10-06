@@ -15,6 +15,7 @@ import {
   login,
   logout,
   getMe,
+  updateMe,
   refresh,
   verifyOtpHandler,
   resendOtp,
@@ -24,6 +25,7 @@ import {
   googleCallback,
   verifyLoginOtpHandler,
 } from "@/server/controllers/auth/auth.controller";
+import { uploadSingle } from "@/server/middleware/upload";
 import { requireAuth } from "../middleware/auth.middleware";
 import {
   loginLimiter,
@@ -96,6 +98,9 @@ authRouter.get("/google/callback",passport.authenticate("google", {session: fals
 //Authenticated
 authRouter.post("/logout", requireAuth, logout);
 authRouter.get("/me", requireAuth, getMe);
+// Self-service profile. Auth only — no admin permission, because this edits
+// the caller's own record and nothing else.
+authRouter.patch("/me", requireAuth, uploadSingle("avatar"), updateMe);
 
 
 export default authRouter;

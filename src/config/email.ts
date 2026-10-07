@@ -1,45 +1,61 @@
 import nodemailer from "nodemailer";
+import { Resend } from "resend";
 import { env, isProd } from "@/config/env";
 
 /**
- * Single shared transporter (don't recreate per email).
+ * Two transports, picked by which credentials are present:
  *
- * Provider-agnostic SMTP. For Resend the username is the literal string
- * "resend" and the password is the API key — putting the sender address in
- * SMTP_USER is the usual mistake and authentication simply fails.
+ *   RESEND_API_KEY  → Resend over HTTPS. Use this in production: Render and
+ *                     most PaaS hosts block outbound SMTP, which fails as
+ *                     ETIMEDOUT on connect no matter what the credentials are.
+ *   SMTP_PASSWORD   → plain SMTP via nodemailer. Any provider, and the local
+ *                     catcher (`npm run mail:dev`).
+ *   neither         → messages are logged to the console.
  *
- * Port 465 is implicit TLS (secure: true); 587 is STARTTLS (secure: false).
- * `secure` is derived from the port so the two can never disagree.
+ * Port 465 is implicit TLS, 587 STARTTLS; `secure` is derived from the port.
  */
 
-export const isEmailConfigured = Boolean(env.SMTP_PASSWORD && env.EMAIL_FROM);
+export type MailTransport = "resend-api" | "smtp" | "none";
+
+const hasFrom = Boolean(env.EMAIL_FROM);
+
+export const mailTransport: MailTransport = !hasFrom
+  ? "none"
+  : env.RESEND_API_KEY
+    ? "resend-api"
+    : env.SMTP_PASSWORD
+      ? "smtp"
+      : "none";
+
+export const isEmailConfigured = mailTransport !== "none";
 
 if (!isEmailConfigured) {
-  const missing = [
-    !env.SMTP_PASSWORD && "SMTP_PASSWORD",
-    !env.EMAIL_FROM && "EMAIL_FROM",
-  ]
-    .filter(Boolean)
-    .join(" and ");
-
+  const missing = !hasFrom
+    ? "EMAIL_FROM"
+    : "RESEND_API_KEY or SMTP_PASSWORD";
   console.warn(
     isProd
       ? `⚠️  ${missing} not set. Emails (OTP codes, password resets, invites) WILL NOT be delivered.`
       : `⚠️  ${missing} not set. Emails will be logged to the console instead of sent.`,
   );
+} else if (isProd && mailTransport === "smtp") {
+  console.warn(
+    "⚠️  Sending over SMTP in production. Hosts that block outbound SMTP fail " +
+      "with ETIMEDOUT — set RESEND_API_KEY to send over HTTPS instead.",
+  );
 }
 
-export const transporter = isEmailConfigured
-  ? nodemailer.createTransport({
-      host: env.SMTP_HOST,
-      port: env.SMTP_PORT,
-      secure: env.SMTP_PORT === 465,
-      auth: {
-        user: env.SMTP_USER,
-        pass: env.SMTP_PASSWORD,
-      },
-    })
-  : null;
+const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
+
+export const transporter =
+  mailTransport === "smtp"
+    ? nodemailer.createTransport({
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT,
+        secure: env.SMTP_PORT === 465,
+        auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD },
+      })
+    : null;
 
 export type SendEmailParams = {
   to: string;
@@ -54,8 +70,7 @@ export const sendEmail = async ({
   html,
   text,
 }: SendEmailParams): Promise<{ ok: boolean; id?: string; error?: string }> => {
-  // No SMTP configured — log instead, so OTP/reset/invite flows stay testable.
-  if (!transporter) {
+  if (mailTransport === "none") {
     console.log("─".repeat(60));
     console.log(`📧 [DEV EMAIL] To: ${to}`);
     console.log(`📧 Subject: ${subject}`);
@@ -65,14 +80,28 @@ export const sendEmail = async ({
   }
 
   try {
-    const info = await transporter.sendMail({
+    if (resend) {
+      const { data, error } = await resend.emails.send({
+        from: env.EMAIL_FROM!,
+        to: [to],
+        subject,
+        html,
+        text: text ?? html.replace(/<[^>]+>/g, " ").trim(),
+      });
+      if (error) {
+        console.error("Email send failed:", error.message);
+        return { ok: false, error: error.message };
+      }
+      return { ok: true, id: data?.id };
+    }
+
+    const info = await transporter!.sendMail({
       from: env.EMAIL_FROM,
       to,
       subject,
       html,
       text,
     });
-
     return { ok: true, id: info.messageId };
   } catch (err) {
     console.error("Email send threw:", err);

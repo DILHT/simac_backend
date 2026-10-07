@@ -1,5 +1,11 @@
 import { env } from "@/config/env";
-import { transporter, isEmailConfigured } from "@/config/email";
+import {
+  transporter,
+  isEmailConfigured,
+  mailTransport,
+  sendEmail,
+} from "@/config/email";
+import addressparser from "nodemailer/lib/addressparser";
 
 /**
  * `npm run mail:check` — validate the mail configuration before trusting it.
@@ -16,15 +22,19 @@ const argv = process.argv.slice(2);
 const toArg = argv.find((a) => a.startsWith("--to="));
 const SEND_TO = toArg?.split("=")[1];
 
-/** Pull the address out of "Name <addr@host>" or a bare "addr@host". */
+/**
+ * Parse the sender the way nodemailer will, not the way it looks.
+ * A wrapped-in-quotes value silently becomes a different address.
+ */
 const parseAddress = (from: string): string | null => {
-  const angled = /<([^>]+)>/.exec(from);
-  const addr = (angled ? angled[1] : from).trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) ? addr : null;
+  const parsed = addressparser(from)[0];
+  const addr = parsed && "address" in parsed ? parsed.address?.trim() : undefined;
+  return addr && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) ? addr : null;
 };
 
 async function main(): Promise<void> {
   console.log("Mail configuration\n");
+  console.log(`  transport: ${mailTransport}`);
   console.log(`  host     : ${env.SMTP_HOST}`);
   console.log(`  port     : ${env.SMTP_PORT} (${env.SMTP_PORT === 465 ? "implicit TLS" : "STARTTLS"})`);
   console.log(`  user     : ${env.SMTP_USER}`);
@@ -68,6 +78,25 @@ async function main(): Promise<void> {
       "\n⚠️  Sending from resend.dev only delivers to your own Resend account\n" +
         "   address. Fine for a smoke test, not for testing a real signup flow.",
     );
+  }
+
+  if (mailTransport === "resend-api") {
+    console.log("\nUsing the Resend HTTPS API — no SMTP connection to verify.");
+    if (!SEND_TO) {
+      console.log(
+        "status   : OK (configured)\n" +
+          "Re-run with --to=you@example.com to prove an actual send.",
+      );
+      process.exit(0);
+    }
+    console.log(`Sending a test message to ${SEND_TO}...`);
+    const r = await sendEmail({
+      to: SEND_TO,
+      subject: "SIMAC mail check",
+      html: `<p>If you are reading this, <strong>${domain}</strong> sends correctly over HTTPS.</p>`,
+    });
+    console.log(r.ok ? `  ✔ accepted — id ${r.id}` : `  ✘ REJECTED: ${r.error}`);
+    process.exit(r.ok ? 0 : 1);
   }
 
   // Authenticate without sending; this is what separates "bad key" from

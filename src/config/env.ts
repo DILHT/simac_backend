@@ -55,6 +55,10 @@ const envSchema = z.object({
    */
   API_DOCS_ENABLED: z.enum(["true", "false"]).default("true"),
 
+  // Resend over HTTPS. Preferred in production: many hosts (Render included)
+  // block outbound SMTP, which surfaces as ETIMEDOUT on connect.
+  RESEND_API_KEY: optional(z.string().min(1)),
+
   /**
    * SMTP transport. Optional as a group — with no SMTP_PASSWORD, email.ts logs
    * messages to the console instead of sending, so the app still boots and OTP
@@ -68,17 +72,12 @@ const envSchema = z.object({
   SMTP_USER: z.string().default("resend"),
   SMTP_PASSWORD: optional(z.string().min(1)),
 
-  /**
-   * Sender, as a full address with an optional display name:
-   *   SIMAC <no-reply@example.com>
-   *
-   * A bare domain is the usual mistake and the provider rejects it with an
-   * unhelpful 422, so require something containing an @ up front. The domain
-   * must also be verified with the provider — "added" is not "verified".
-   */
+  // "Name <addr@host>". Wrapping quotes are stripped: dashboards often store the
+  // literal quotes, and nodemailer then builds '"Name  user"@host' instead.
   EMAIL_FROM: optional(
     z
       .string()
+      .transform((v) => v.trim().replace(/^(['"])(.*)\1$/s, "$2").trim())
       .refine((v) => /@/.test(v), "EMAIL_FROM must be an address, not a bare domain"),
   ),
 

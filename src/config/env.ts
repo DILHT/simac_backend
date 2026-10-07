@@ -16,6 +16,13 @@ const optional = <T extends z.ZodType>(schema: T) =>
     schema.optional(),
   );
 
+/** Same blank-is-unset handling, but for vars that carry a default. */
+const blankable = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    schema,
+  );
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "production", "test"])
@@ -67,9 +74,9 @@ const envSchema = z.object({
    * For Resend: host smtp.resend.com, port 465, and the username is the literal
    * string "resend" — NOT an email address. The password is the API key.
    */
-  SMTP_HOST: z.string().default("smtp.resend.com"),
-  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
-  SMTP_USER: z.string().default("resend"),
+  SMTP_HOST: blankable(z.string().default("smtp.resend.com")),
+  SMTP_PORT: blankable(z.coerce.number().int().min(1).max(65535).default(465)),
+  SMTP_USER: blankable(z.string().default("resend")),
   SMTP_PASSWORD: optional(z.string().min(1)),
 
   // "Name <addr@host>". Wrapping quotes are stripped: dashboards often store the
